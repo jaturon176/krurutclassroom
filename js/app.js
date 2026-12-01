@@ -12,6 +12,7 @@ let activeNavView = 'dashboard';
 let usersData = {};
 let studentsData = {};
 let coursesData = {};
+let lessonsData = {};
 let homeworkData = {};
 let submissionsData = {};
 let quizzesData = {};
@@ -336,14 +337,18 @@ function initCyberDataFlowCanvas() {
 document.addEventListener('DOMContentLoaded', () => {
   console.log("KrurutClassroom application starting...");
   
-  // Recover local client cache (ag_homework) for instant offline startup
+  // Recover local client cache (ag_homework & ag_lessons) for instant offline startup
   try {
     const cachedHw = localStorage.getItem('ag_homework');
     if (cachedHw) {
       homeworkData = JSON.parse(cachedHw);
     }
+    const cachedLessons = localStorage.getItem('ag_lessons');
+    if (cachedLessons) {
+      lessonsData = JSON.parse(cachedLessons);
+    }
   } catch (e) {
-    console.warn("Failed reading ag_homework from localStorage:", e);
+    console.warn("Failed reading cache from localStorage:", e);
   }
 
   initCyberDataFlowCanvas();
@@ -407,6 +412,16 @@ function initRealtimeSync() {
     scheduleViewRender('reports');
   });
 
+  // Listen to Lessons (Course Learning Materials: Images, PDFs, Videos)
+  listenToData('lessons', (data) => {
+    lessonsData = data || {};
+    try {
+      localStorage.setItem('ag_lessons', JSON.stringify(lessonsData));
+    } catch (e) {}
+    scheduleViewRender('courses');
+    scheduleViewRender('dashboard');
+  });
+
   // Listen to Homework (Primary Firebase node + Local Client Cache)
   listenToData('homework', (data) => {
     homeworkData = data || {};
@@ -452,12 +467,12 @@ function initRealtimeSync() {
  * Seed initial database records if empty
  */
 function checkInitialSeedNeeded() {
-  // Always ensure admin user exists in DB with admin56 password
-  if (!usersData['admin'] || usersData['admin'].password !== 'admin56') {
+  // Always ensure admin user exists in DB with admin123456 password
+  if (!usersData['admin'] || usersData['admin'].password !== 'admin123456') {
     saveData('users/admin', {
       username: "admin",
       name: "ผู้ดูแลระบบ (Admin)",
-      password: "admin56",
+      password: "admin123456",
       role: "admin"
     });
   }
@@ -467,7 +482,7 @@ function checkInitialSeedNeeded() {
     
     // Seed default Admin & Teacher
     const initialUsers = {
-      "admin": { username: "admin", name: "ผู้ดูแลระบบ (Admin)", password: "admin56", role: "admin" },
+      "admin": { username: "admin", name: "ผู้ดูแลระบบ (Admin)", password: "admin123456", role: "admin" },
       "0812345678": { username: "0812345678", name: "คุณครูสมศักดิ์ รักเรียน", password: "123456", role: "teacher" }
     };
     
@@ -506,11 +521,11 @@ function handleLogin(event) {
   let foundUser = null;
 
   // 1. Embedded hardcoded Admin credentials check (for instant guaranteed login)
-  if (username.toLowerCase() === 'admin' && (password === 'admin56' || password === 'admin123' || password === 'admin')) {
+  if (username.toLowerCase() === 'admin' && password === 'admin123456') {
     foundUser = {
       username: "admin",
       name: "ผู้ดูแลระบบ (Admin)",
-      password: "admin56",
+      password: "admin123456",
       role: "admin"
     };
     saveData('users/admin', foundUser);
@@ -708,24 +723,41 @@ function toggleSidebar() {
 /* -------------------------------------------------------------
    4. DASHBOARD RENDERERS & STUDENT ELIGIBILITY FILTER
 ------------------------------------------------------------- */
-function isStudentEligibleForCourse(studentClass, course) {
-  if (!studentClass || !course) return true;
+function doesClassMatchTarget(studentClass, target) {
+  if (!studentClass || !target) return false;
   const sClass = studentClass.trim().replace(/^"|"$/g, '');
   const sBase = sClass.includes('/') ? sClass.split('/')[0].trim() : sClass;
+  const cleanT = target.trim().replace(/^"|"$/g, '');
+  if (!cleanT || cleanT === 'all') return true;
+  if (cleanT.includes('/')) {
+    return cleanT === sClass;
+  }
+  return cleanT === sClass || cleanT === sBase;
+}
 
-  if (!course.level || course.level === 'all') return true;
-  const cLevel = course.level.trim().replace(/^"|"$/g, '');
-  const cBase = cLevel.includes('/') ? cLevel.split('/')[0].trim() : cLevel;
+function getCourseTargetList(course) {
+  if (!course) return [];
+  if (Array.isArray(course.levels) && course.levels.length > 0) {
+    return course.levels.map(s => String(s).trim()).filter(Boolean);
+  }
+  if (course.level && typeof course.level === 'string') {
+    return course.level.split(',').map(s => s.trim().replace(/^"|"$/g, '')).filter(Boolean);
+  }
+  return [];
+}
 
-  return cLevel === sClass || cLevel === sBase || sClass.startsWith(cLevel) || cLevel.startsWith(sBase);
+function isStudentEligibleForCourse(studentClass, course) {
+  if (!studentClass || !course) return true;
+  const targets = getCourseTargetList(course);
+  if (targets.length === 0 || targets.includes('all')) return true;
+  return targets.some(t => doesClassMatchTarget(studentClass, t));
 }
 
 function isStudentEligibleForHomework(studentClass, hw) {
   if (!studentClass || !hw) return true;
   const sClass = studentClass.trim().replace(/^"|"$/g, '');
-  const sBase = sClass.includes('/') ? sClass.split('/')[0].trim() : sClass;
 
-  // 1. Must belong to an existing course that matches student's grade level
+  // 1. Must belong to an existing course that matches student's grade level/room
   if (hw.courseId && coursesData[hw.courseId]) {
     const course = coursesData[hw.courseId];
     if (!isStudentEligibleForCourse(sClass, course)) {
@@ -742,10 +774,7 @@ function isStudentEligibleForHomework(studentClass, hw) {
   // 2. Must match targetClasses
   const targets = hw.targetClasses || (hw.targetClass ? hw.targetClass.split(',').map(s => s.trim()) : ['all']);
   if (!targets.includes('all') && targets.length > 0) {
-    const match = targets.some(t => {
-      const cleanT = t.trim().replace(/^"|"$/g, '');
-      return cleanT === sClass || cleanT === sBase || sClass.startsWith(cleanT);
-    });
+    const match = targets.some(t => doesClassMatchTarget(sClass, t));
     if (!match) return false;
   }
 
@@ -755,9 +784,8 @@ function isStudentEligibleForHomework(studentClass, hw) {
 function isStudentEligibleForQuiz(studentClass, quiz) {
   if (!studentClass || !quiz) return true;
   const sClass = studentClass.trim().replace(/^"|"$/g, '');
-  const sBase = sClass.includes('/') ? sClass.split('/')[0].trim() : sClass;
 
-  // 1. Must belong to an existing course that matches student's grade level
+  // 1. Must belong to an existing course that matches student's grade level/room
   if (quiz.courseId && coursesData[quiz.courseId]) {
     const course = coursesData[quiz.courseId];
     if (!isStudentEligibleForCourse(sClass, course)) {
@@ -770,10 +798,7 @@ function isStudentEligibleForQuiz(studentClass, quiz) {
   // 2. Must match targetClasses
   const targets = quiz.targetClasses || (quiz.targetClass ? quiz.targetClass.split(',').map(s => s.trim()) : ['all']);
   if (!targets.includes('all') && targets.length > 0) {
-    const match = targets.some(t => {
-      const cleanT = t.trim().replace(/^"|"$/g, '');
-      return cleanT === sClass || cleanT === sBase || sClass.startsWith(cleanT);
-    });
+    const match = targets.some(t => doesClassMatchTarget(sClass, t));
     if (!match) return false;
   }
 
@@ -1474,22 +1499,36 @@ function renderTargetClassChips(containerId, courseId, selectedClasses = ['all']
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  // Gather distinct classes from studentsData
+  // Gather distinct classes from studentsData (filtered to course rooms if course specifies them)
   const classLevels = new Set();
+  const course = coursesData[courseId];
+  const courseTargets = getCourseTargetList(course);
+
   Object.values(studentsData).forEach(s => {
     if (s.classLevel && s.classLevel.trim()) {
-      classLevels.add(s.classLevel.trim());
+      const sCls = s.classLevel.trim();
+      if (courseTargets.length === 0 || isStudentEligibleForCourse(sCls, course)) {
+        classLevels.add(sCls);
+      }
     }
   });
 
-  // Also include course level if available
-  const course = coursesData[courseId];
-  if (course && course.level) {
-    classLevels.add(course.level.trim());
+  // Also include individual rooms/levels configured on the course
+  courseTargets.forEach(t => {
+    if (t && t !== 'all') classLevels.add(t);
+  });
+
+  // Fallback if no matching rooms found yet: include all system student classes
+  if (classLevels.size === 0) {
+    Object.values(studentsData).forEach(s => {
+      if (s.classLevel && s.classLevel.trim()) {
+        classLevels.add(s.classLevel.trim());
+      }
+    });
   }
 
-  // Sort classes
-  const sortedClasses = Array.from(classLevels).sort((a, b) => a.localeCompare(b, 'th'));
+  // Sort classes naturally
+  const sortedClasses = Array.from(classLevels).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
 
   // Normalize selectedClasses
   if (typeof selectedClasses === 'string') {
@@ -1577,6 +1616,8 @@ function updateTargetChipsSummary(containerId) {
   let summaryId = 'hw-target-summary';
   if (containerId === 'hw-target-chips-container') summaryId = 'hw-target-summary';
   else if (containerId === 'edit-hw-target-chips-container') summaryId = 'edit-hw-target-summary';
+  else if (containerId === 'lesson-target-chips-container') summaryId = 'lesson-target-summary';
+  else if (containerId === 'edit-lesson-target-chips-container') summaryId = 'edit-lesson-target-summary';
   else if (containerId === 'quiz-target-chips-container') summaryId = 'quiz-target-summary';
   else if (containerId === 'edit-quiz-target-chips-container') summaryId = 'edit-quiz-target-summary';
 
@@ -1613,6 +1654,7 @@ function getSelectedTargetClasses(containerId) {
 
 function updateCourseDropdowns() {
   const hwCourseSelect = document.getElementById('hw-course-id');
+  const lessonCourseSelect = document.getElementById('lesson-course-id');
   const quizCourseSelect = document.getElementById('quiz-course-id');
   const repCourseFilter = document.getElementById('report-course-filter');
 
@@ -1623,7 +1665,8 @@ function updateCourseDropdowns() {
   });
 
   if (hwCourseSelect) hwCourseSelect.innerHTML = options;
-if (quizCourseSelect) quizCourseSelect.innerHTML = options;
+  if (lessonCourseSelect) lessonCourseSelect.innerHTML = options;
+  if (quizCourseSelect) quizCourseSelect.innerHTML = options;
   if (repCourseFilter) repCourseFilter.innerHTML = `<option value="">-- ทุกรายวิชา --</option>` + options.replace('<option value="">-- เลือกรายวิชา --</option>', '');
 }
 
@@ -1752,10 +1795,200 @@ function promptCustomGradeLevel(selectId) {
   }
 }
 
+function renderCourseLevelChips(containerId, selectedValues = []) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  // Normalize selectedValues into an array of trimmed strings
+  let selectedArr = [];
+  if (Array.isArray(selectedValues)) {
+    selectedArr = selectedValues.map(v => String(v).trim()).filter(Boolean);
+  } else if (typeof selectedValues === 'string' && selectedValues.trim()) {
+    selectedArr = selectedValues.split(',').map(v => v.trim()).filter(Boolean);
+  }
+
+  const roomSet = new Set();
+  const gradeSet = new Set();
+
+  // 1. Pull ALL classrooms & base grade levels from studentsData
+  Object.values(studentsData).forEach(s => {
+    if (s && s.classLevel && s.classLevel.trim()) {
+      const fullClass = s.classLevel.trim().replace(/^"|"$/g, '');
+      if (fullClass.includes('/')) {
+        roomSet.add(fullClass);
+        const baseLvl = fullClass.split('/')[0].trim();
+        if (baseLvl) gradeSet.add(baseLvl);
+      } else {
+        gradeSet.add(fullClass);
+      }
+    }
+  });
+
+  // 2. Pull ALL classrooms & base grade levels from existing coursesData
+  Object.values(coursesData).forEach(c => {
+    const cTargets = getCourseTargetList(c);
+    cTargets.forEach(t => {
+      if (!t || t === 'all') return;
+      if (t.includes('/')) {
+        roomSet.add(t);
+        const baseLvl = t.split('/')[0].trim();
+        if (baseLvl) gradeSet.add(baseLvl);
+      } else {
+        gradeSet.add(t);
+      }
+    });
+  });
+
+  // 3. Ensure any already selected values (or newly added custom values) are included
+  selectedArr.forEach(val => {
+    if (val.includes('/')) {
+      roomSet.add(val);
+      const baseLvl = val.split('/')[0].trim();
+      if (baseLvl) gradeSet.add(baseLvl);
+    } else {
+      gradeSet.add(val);
+    }
+  });
+
+  // 4. Fallback if database has no students or courses yet
+  if (roomSet.size === 0 && gradeSet.size === 0) {
+    ['ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6', 'ปวช.1', 'ปวช.2', 'ปวช.3'].forEach(l => gradeSet.add(l));
+  }
+
+  const sortedRooms = Array.from(roomSet).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+  const sortedGrades = Array.from(gradeSet).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+
+  let html = '';
+
+  // Section 1: Individual Classrooms (e.g. ม.5/1, ม.2/5, ปวช.3/1)
+  if (sortedRooms.length > 0) {
+    html += `
+      <div>
+        <div style="font-size:0.75rem; font-weight:800; color:#475569; margin-bottom:5px; display:flex; align-items:center; gap:5px;">
+          <i class="fa-solid fa-door-open" style="color:#2563eb;"></i> ห้องเรียนรายห้องในระบบ (${sortedRooms.length} ห้อง) — เลือกเฉพาะห้องที่สอนได้:
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px;">
+          ${sortedRooms.map(room => {
+            const isChecked = selectedArr.includes(room);
+            const safeVal = room.replace(/'/g, "\\'");
+            return `
+              <label class="target-chip ${isChecked ? 'active' : ''}" onclick="toggleCourseLevelChip('${containerId}', this); return false;">
+                <input type="checkbox" value="${safeVal}" ${isChecked ? 'checked' : ''} style="display:none;">
+                <i class="fa-solid fa-chalkboard-user"></i> ${room}
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // Section 2: Whole Grade Levels (e.g. ม.5, ปวช.3)
+  if (sortedGrades.length > 0) {
+    html += `
+      <div style="${sortedRooms.length > 0 ? 'padding-top:6px; border-top:1px dashed #cbd5e1;' : ''}">
+        <div style="font-size:0.75rem; font-weight:800; color:#475569; margin-bottom:5px; display:flex; align-items:center; gap:5px;">
+          <i class="fa-solid fa-graduation-cap" style="color:#7c3aed;"></i> ระดับชั้น (กรณีสอนทั้งระดับชั้น):
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px;">
+          ${sortedGrades.map(grade => {
+            const isChecked = selectedArr.includes(grade);
+            const safeVal = grade.replace(/'/g, "\\'");
+            return `
+              <label class="target-chip ${isChecked ? 'active' : ''}" onclick="toggleCourseLevelChip('${containerId}', this); return false;">
+                <input type="checkbox" value="${safeVal}" ${isChecked ? 'checked' : ''} style="display:none;">
+                <i class="fa-solid fa-layer-group"></i> ระดับชั้น ${grade} (ทั้งระดับ)
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+  updateCourseLevelSummary(containerId);
+}
+
+function toggleCourseLevelChip(containerId, labelEl) {
+  const input = labelEl.querySelector('input[type="checkbox"]');
+  if (!input) return;
+  const newState = !input.checked;
+  input.checked = newState;
+  labelEl.classList.toggle('active', newState);
+  updateCourseLevelSummary(containerId);
+}
+
+function getSelectedCourseLevels(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('input[type="checkbox"]:checked'))
+    .map(inp => inp.value.trim())
+    .filter(Boolean);
+}
+
+function updateCourseLevelSummary(containerId) {
+  const selected = getSelectedCourseLevels(containerId);
+  const isEdit = containerId === 'edit-course-level-chips-container';
+  const summaryEl = document.getElementById(isEdit ? 'edit-course-level-summary' : 'course-level-summary');
+  const hiddenInput = document.getElementById(isEdit ? 'edit-course-level' : 'course-level');
+
+  if (hiddenInput) {
+    hiddenInput.value = selected.join(', ');
+  }
+
+  if (summaryEl) {
+    if (selected.length === 0) {
+      summaryEl.innerHTML = `<span style="color:#ef4444;"><i class="fa-solid fa-circle-exclamation"></i> กรุณาเลือกอย่างน้อย 1 ห้องเรียน หรือ ระดับชั้น</span>`;
+    } else {
+      summaryEl.innerHTML = `<i class="fa-solid fa-circle-check" style="color:#10b981;"></i> เลือกแล้ว (${selected.length} รายการ): <span style="color:#1e40af;">${selected.join(', ')}</span>`;
+    }
+  }
+}
+
+function promptAddCustomCourseRoom(containerId) {
+  const currentSelected = getSelectedCourseLevels(containerId);
+
+  const addValue = (rawVal) => {
+    const items = rawVal.split(',').map(s => s.trim()).filter(Boolean);
+    if (items.length === 0) return;
+    const merged = Array.from(new Set([...currentSelected, ...items]));
+    renderCourseLevelChips(containerId, merged);
+  };
+
+  if (typeof Swal !== 'undefined') {
+    Swal.fire({
+      title: 'เพิ่มห้องเรียน / ระดับชั้นใหม่',
+      text: 'กรอกชื่อห้องเรียนหรือระดับชั้น (ใส่หลายห้องคั่นด้วยลูกน้ำได้ เช่น ม.2/5 หรือ ม.5/1, ม.2/5):',
+      input: 'text',
+      inputPlaceholder: 'เช่น ม.2/5 หรือ ม.5/1, ม.2/5',
+      showCancelButton: true,
+      confirmButtonText: 'เพิ่มและเลือกทันที',
+      cancelButtonText: 'ยกเลิก',
+      confirmButtonColor: '#2563eb',
+      customClass: { popup: 'swal2-popup' },
+      inputValidator: (value) => {
+        if (!value || !value.trim()) {
+          return 'กรุณากรอกชื่อห้องเรียนหรือระดับชั้น!';
+        }
+      }
+    }).then((result) => {
+      if (result.isConfirmed && result.value) {
+        addValue(result.value);
+      }
+    });
+  } else {
+    const customVal = prompt('กรอกชื่อห้องเรียนหรือระดับชั้น (เช่น ม.2/5):');
+    if (customVal && customVal.trim()) {
+      addValue(customVal);
+    }
+  }
+}
+
 function openAddCourseModal() {
   document.getElementById('course-code').value = '';
   document.getElementById('course-name').value = '';
-  populateGradeLevelDropdowns('course-level');
+  renderCourseLevelChips('course-level-chips-container', []);
   populateTeacherDropdowns();
   openModal('modal-add-course');
 }
@@ -1764,19 +1997,27 @@ function saveCourseForm(e) {
   e.preventDefault();
   const code = document.getElementById('course-code').value.trim();
   const name = document.getElementById('course-name').value.trim();
-  const level = document.getElementById('course-level').value.trim();
+  const selectedLevels = getSelectedCourseLevels('course-level-chips-container');
   const teacher = document.getElementById('course-teacher').value.trim();
+
+  if (selectedLevels.length === 0) {
+    showPopupWarning("กรุณาเลือกห้องเรียน / ระดับชั้น", "กรุณาคลิกเลือกอย่างน้อย 1 ห้องเรียน หรือระดับชั้นที่สอนในรายวิชานี้");
+    return;
+  }
+
+  const level = selectedLevels.join(', ');
 
   pushData('courses', {
     code,
     name,
     level,
+    levels: selectedLevels,
     teacher,
     createdAt: new Date().toISOString()
   }).then(() => {
     closeModal('modal-add-course');
-    showPopupSuccess("สร้างรายวิชาสำเร็จ!", `สร้างรายวิชา ${code} ${name} เรียบร้อยแล้ว`);
-    logActivity(`สร้างรายวิชาใหม่: ${code} ${name}`);
+    showPopupSuccess("สร้างรายวิชาสำเร็จ!", `สร้างรายวิชา ${code} ${name} (${level}) เรียบร้อยแล้ว`);
+    logActivity(`สร้างรายวิชาใหม่: ${code} ${name} (${level})`);
   });
 }
 
@@ -1807,6 +2048,45 @@ function readFileAsBase64(file) {
   });
 }
 
+let pendingHwCreateFiles = [];
+let pendingHwEditExistingFiles = [];
+let pendingHwEditNewFiles = [];
+
+function handleHwCreateFilesSelect(input) {
+  if (input && input.files && input.files.length > 0) {
+    Array.from(input.files).forEach(f => pendingHwCreateFiles.push(f));
+    input.value = '';
+  }
+  renderHwCreateFilesList();
+}
+
+function removeHwCreateFile(idx) {
+  pendingHwCreateFiles.splice(idx, 1);
+  renderHwCreateFilesList();
+}
+
+function renderHwCreateFilesList() {
+  const container = document.getElementById('hw-create-files-list');
+  if (!container) return;
+  if (pendingHwCreateFiles.length === 0) {
+    container.innerHTML = '';
+    return;
+  }
+  let html = `<div style="font-size:0.82rem; font-weight:700; color:#1e293b; margin-bottom:5px;">ไฟล์ที่เลือกไว้ (${pendingHwCreateFiles.length} ไฟล์):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">`;
+  pendingHwCreateFiles.forEach((f, idx) => {
+    const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:6px; background:${isPdf ? '#fef2f2' : '#eff6ff'}; border:1px solid ${isPdf ? '#fecaca' : '#bfdbfe'}; color:${isPdf ? '#dc2626' : '#1d4ed8'}; border-radius:8px; padding:4px 10px; font-size:0.8rem; font-weight:600;">
+        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+        <span style="max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${f.name}</span>
+        <button type="button" onclick="removeHwCreateFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.85rem;" title="นำไฟล์นี้ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+  html += `</div>`;
+  container.innerHTML = html;
+}
+
 function openCreateHomeworkModal(preselectedCourseId = '') {
   document.getElementById('hw-title').value = '';
   document.getElementById('hw-desc').value = '';
@@ -1814,6 +2094,8 @@ function openCreateHomeworkModal(preselectedCourseId = '') {
   document.getElementById('hw-due-date').value = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
   document.getElementById('hw-youtube-url').value = '';
   document.getElementById('hw-img-file').value = '';
+  pendingHwCreateFiles = [];
+  renderHwCreateFilesList();
 
   const courseSelect = document.getElementById('hw-course-id');
   if (courseSelect && preselectedCourseId) {
@@ -1836,7 +2118,12 @@ async function saveHomeworkForm(e) {
   const maxScore = parseInt(document.getElementById('hw-max-score').value) || 10;
   const dueDate = document.getElementById('hw-due-date').value;
   const youtubeUrl = document.getElementById('hw-youtube-url').value.trim();
-  const imgFile = document.getElementById('hw-img-file').files[0];
+  const directFiles = document.getElementById('hw-img-file').files;
+
+  const filesToUpload = [...pendingHwCreateFiles];
+  if (directFiles && directFiles.length > 0) {
+    Array.from(directFiles).forEach(f => filesToUpload.push(f));
+  }
 
   const btnSave = document.getElementById('btn-save-hw');
   btnSave.disabled = true;
@@ -1845,10 +2132,25 @@ async function saveHomeworkForm(e) {
   let pdfs = null;
   let imageUrl = null;
 
-  if (imgFile) {
-    const uploadedUrl = await uploadImageFile(imgFile);
-    imageUrl = uploadedUrl;
-    pdfs = [{ name: imgFile.name, url: uploadedUrl, size: imgFile.size }];
+  if (filesToUpload.length > 0) {
+    const uploadedList = [];
+    for (let i = 0; i < filesToUpload.length; i++) {
+      const f = filesToUpload[i];
+      const uploadedUrl = await uploadImageFile(f);
+      if (uploadedUrl) {
+        const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+        uploadedList.push({
+          name: f.name,
+          url: uploadedUrl,
+          size: f.size,
+          type: isPdf ? 'pdf' : 'image'
+        });
+      }
+    }
+    if (uploadedList.length > 0) {
+      pdfs = uploadedList;
+      imageUrl = uploadedList[0].url;
+    }
   }
 
   const newHw = {
@@ -1870,6 +2172,7 @@ async function saveHomeworkForm(e) {
     btnSave.disabled = false;
     btnSave.innerHTML = `<i class="fa-solid fa-paper-plane"></i> ประกาศการบ้าน`;
     closeModal('modal-create-homework');
+    pendingHwCreateFiles = [];
 
     // Backup to local client cache (localStorage)
     if (newKey) {
@@ -1881,6 +2184,301 @@ async function saveHomeworkForm(e) {
 
     showPopupSuccess("ประกาศการบ้านสำเร็จ!", `มอบหมายการบ้าน ${title} และบันทึกไฟล์เอกสารเรียบร้อยแล้ว`);
     logActivity(`สั่งการบ้านใหม่: ${title}`);
+  });
+}
+
+/* -------------------------------------------------------------
+   LESSON & LEARNING MATERIALS ENGINE (Multi-Images, Multi-PDFs, Video Links)
+------------------------------------------------------------- */
+let pendingLessonCreateFiles = [];
+let pendingLessonEditExistingFiles = [];
+let pendingLessonEditNewFiles = [];
+
+function handleLessonCreateFilesSelect(input) {
+  if (input && input.files && input.files.length > 0) {
+    Array.from(input.files).forEach(f => pendingLessonCreateFiles.push(f));
+    input.value = '';
+  }
+  renderLessonCreateFilesPreview();
+}
+
+function removeLessonCreateFile(idx) {
+  pendingLessonCreateFiles.splice(idx, 1);
+  renderLessonCreateFilesPreview();
+}
+
+function renderLessonCreateFilesPreview() {
+  const container = document.getElementById('lesson-create-files-preview');
+  if (!container) return;
+  if (pendingLessonCreateFiles.length === 0) {
+    container.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">ยังไม่ได้เลือกไฟล์ (สามารถเลือกเพิ่มได้หลายไฟล์ ทั้งรูปภาพและ PDF)</span>`;
+    return;
+  }
+
+  let html = `<div style="font-size:0.84rem; font-weight:700; color:#92400e; margin-bottom:6px;">ไฟล์ที่เตรียมอัปโหลด (${pendingLessonCreateFiles.length} ไฟล์):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">`;
+  pendingLessonCreateFiles.forEach((f, idx) => {
+    const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:6px; background:${isPdf ? '#fef2f2' : '#eff6ff'}; border:1px solid ${isPdf ? '#fecaca' : '#bfdbfe'}; color:${isPdf ? '#dc2626' : '#1d4ed8'}; border-radius:8px; padding:5px 10px; font-size:0.8rem; font-weight:600;">
+        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+        <span style="max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${f.name}</span>
+        <button type="button" onclick="removeLessonCreateFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.9rem;" title="ลบไฟล์นี้ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+  html += `</div>`;
+  container.innerHTML = html;
+}
+
+function openCreateLessonModal(preselectedCourseId = '') {
+  document.getElementById('lesson-title').value = '';
+  document.getElementById('lesson-desc').value = '';
+  document.getElementById('lesson-video-url').value = '';
+  document.getElementById('lesson-files').value = '';
+  pendingLessonCreateFiles = [];
+  renderLessonCreateFilesPreview();
+
+  const courseSelect = document.getElementById('lesson-course-id');
+  if (courseSelect && preselectedCourseId) {
+    courseSelect.value = preselectedCourseId;
+  }
+
+  const courseId = courseSelect ? courseSelect.value : '';
+  renderTargetClassChips('lesson-target-chips-container', courseId, ['all']);
+
+  openModal('modal-create-lesson');
+}
+
+async function saveLessonForm(e) {
+  e.preventDefault();
+  const courseId = document.getElementById('lesson-course-id').value;
+  if (!courseId) {
+    showPopupWarning("กรุณาเลือกรายวิชา", "กรุณาเลือกรายวิชาที่ต้องการเพิ่มบทเรียน");
+    return;
+  }
+  const targetClasses = getSelectedTargetClasses('lesson-target-chips-container');
+  const targetClass = targetClasses.join(', ');
+  const title = document.getElementById('lesson-title').value.trim();
+  const desc = document.getElementById('lesson-desc').value.trim();
+  const videoUrl = document.getElementById('lesson-video-url').value.trim();
+  const directFiles = document.getElementById('lesson-files').files;
+
+  const filesToUpload = [...pendingLessonCreateFiles];
+  if (directFiles && directFiles.length > 0) {
+    Array.from(directFiles).forEach(f => filesToUpload.push(f));
+  }
+
+  const btnSave = document.getElementById('btn-save-lesson');
+  btnSave.disabled = true;
+  btnSave.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> กำลังอัปโหลดสื่อบทเรียน (${filesToUpload.length} ไฟล์)...`;
+
+  const attachments = [];
+  if (filesToUpload.length > 0) {
+    for (let i = 0; i < filesToUpload.length; i++) {
+      const f = filesToUpload[i];
+      const uploadedUrl = await uploadImageFile(f);
+      if (uploadedUrl) {
+        const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+        attachments.push({
+          name: f.name,
+          url: uploadedUrl,
+          size: f.size,
+          type: isPdf ? 'pdf' : 'image'
+        });
+      }
+    }
+  }
+
+  const newLesson = {
+    courseId,
+    targetClasses,
+    targetClass,
+    title,
+    desc,
+    videoUrl: videoUrl || null,
+    attachments: attachments.length > 0 ? attachments : null,
+    createdAt: new Date().toISOString(),
+    createdBy: currentUser ? currentUser.name : 'ครูผู้สอน'
+  };
+
+  pushData('lessons', newLesson).then((newKey) => {
+    btnSave.disabled = false;
+    btnSave.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> บันทึกและเผยแพร่บทเรียน`;
+    closeModal('modal-create-lesson');
+    pendingLessonCreateFiles = [];
+
+    if (newKey) {
+      lessonsData[newKey] = newLesson;
+      try {
+        localStorage.setItem('ag_lessons', JSON.stringify(lessonsData));
+      } catch (e) {}
+    }
+
+    showPopupSuccess("เพิ่มบทเรียนสำเร็จ!", `เผยแพร่บทเรียน "${title}" (แนบสื่อ ${attachments.length} ไฟล์) ให้นักเรียนเข้าศึกษาได้ทันที`);
+    logActivity(`เพิ่มบทเรียนใหม่: ${title}`);
+    renderCoursesList();
+  });
+}
+
+function handleLessonEditFilesSelect(input) {
+  if (input && input.files && input.files.length > 0) {
+    Array.from(input.files).forEach(f => pendingLessonEditNewFiles.push(f));
+    input.value = '';
+  }
+  renderLessonEditFilesList();
+}
+
+function removeLessonEditExistingFile(idx) {
+  pendingLessonEditExistingFiles.splice(idx, 1);
+  renderLessonEditFilesList();
+}
+
+function removeLessonEditNewFile(idx) {
+  pendingLessonEditNewFiles.splice(idx, 1);
+  renderLessonEditFilesList();
+}
+
+function renderLessonEditFilesList() {
+  const currentFilesDiv = document.getElementById('edit-lesson-files-current');
+  if (!currentFilesDiv) return;
+
+  const totalCount = pendingLessonEditExistingFiles.length + pendingLessonEditNewFiles.length;
+  if (totalCount === 0) {
+    currentFilesDiv.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">ยังไม่มีไฟล์ภาพหรือ PDF แนบ (กดปุ่ม "+ เลือกเพิ่มไฟล์ภาพ / PDF" ด้านบนเพื่อแนบได้หลายไฟล์)</span>`;
+    return;
+  }
+
+  let html = `<div style="font-size:0.84rem; font-weight:700; color:#92400e; margin-bottom:6px;">ไฟล์สื่อการสอนทั้งหมดที่จะบันทึก (${totalCount} ไฟล์):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">`;
+
+  pendingLessonEditExistingFiles.forEach((att, idx) => {
+    const isPdf = att.type === 'pdf' || (att.url && (att.url.includes('application/pdf') || att.url.toLowerCase().includes('.pdf')));
+    const safeUrl = (att.url || '').replace(/'/g, "\\'");
+    const safeName = (att.name || `ไฟล์ที่ ${idx + 1}`).replace(/'/g, "\\'");
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:5px; background:${isPdf ? '#fef2f2' : '#eff6ff'}; border:1.5px solid ${isPdf ? '#fecaca' : '#bfdbfe'}; border-radius:8px; padding:4px 8px; font-size:0.8rem; font-weight:600;">
+        <button type="button" onclick="showPDFPreviewModal('${safeUrl}', '${safeName}')" style="background:none; border:none; color:${isPdf ? '#dc2626' : '#1d4ed8'}; cursor:pointer; display:inline-flex; align-items:center; gap:5px; font-weight:600; padding:0;" title="คลิกเพื่อดูไฟล์">
+          <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+          <span style="max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${att.name || `ไฟล์ที่ ${idx + 1}`}</span>
+        </button>
+        <button type="button" onclick="removeLessonEditExistingFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.9rem; margin-left:2px;" title="ลบไฟล์นี้ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+
+  pendingLessonEditNewFiles.forEach((f, idx) => {
+    const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:6px; background:#ecfdf5; border:1.5px solid #6ee7b7; color:#047857; border-radius:8px; padding:4px 9px; font-size:0.8rem; font-weight:700;">
+        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+        <span style="max-width:185px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">[ใหม่] ${f.name}</span>
+        <button type="button" onclick="removeLessonEditNewFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.9rem;" title="นำไฟล์ใหม่ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+
+  html += `</div>`;
+  currentFilesDiv.innerHTML = html;
+}
+
+function openEditLessonModal(lessonId) {
+  const lesson = lessonsData[lessonId];
+  if (!lesson) return;
+
+  document.getElementById('edit-lesson-id').value = lessonId;
+  document.getElementById('edit-lesson-title').value = lesson.title || '';
+  document.getElementById('edit-lesson-desc').value = lesson.desc || '';
+  document.getElementById('edit-lesson-video-url').value = lesson.videoUrl || '';
+  document.getElementById('edit-lesson-files').value = '';
+
+  const selectedTargets = lesson.targetClasses || (lesson.targetClass ? lesson.targetClass.split(',').map(s => s.trim()) : ['all']);
+  renderTargetClassChips('edit-lesson-target-chips-container', lesson.courseId, selectedTargets);
+
+  pendingLessonEditExistingFiles = Array.isArray(lesson.attachments) ? lesson.attachments.map(a => ({ ...a })) : [];
+  pendingLessonEditNewFiles = [];
+  renderLessonEditFilesList();
+
+  openModal('modal-edit-lesson');
+}
+
+async function saveEditLessonForm(e) {
+  e.preventDefault();
+  const lessonId = document.getElementById('edit-lesson-id').value;
+  const existingLesson = lessonsData[lessonId] || {};
+  const targetClasses = getSelectedTargetClasses('edit-lesson-target-chips-container');
+  const targetClass = targetClasses.join(', ');
+  const title = document.getElementById('edit-lesson-title').value.trim();
+  const desc = document.getElementById('edit-lesson-desc').value.trim();
+  const videoUrl = document.getElementById('edit-lesson-video-url').value.trim();
+  const directFiles = document.getElementById('edit-lesson-files').files;
+
+  const filesToUpload = [...pendingLessonEditNewFiles];
+  if (directFiles && directFiles.length > 0) {
+    Array.from(directFiles).forEach(f => filesToUpload.push(f));
+  }
+
+  const btnUpdate = document.getElementById('btn-update-lesson');
+  btnUpdate.disabled = true;
+  btnUpdate.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...`;
+
+  const finalAttachments = [...pendingLessonEditExistingFiles];
+  if (filesToUpload.length > 0) {
+    for (let i = 0; i < filesToUpload.length; i++) {
+      const f = filesToUpload[i];
+      const uploadedUrl = await uploadImageFile(f);
+      if (uploadedUrl) {
+        const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+        finalAttachments.push({
+          name: f.name,
+          url: uploadedUrl,
+          size: f.size,
+          type: isPdf ? 'pdf' : 'image'
+        });
+      }
+    }
+  }
+
+  const updatedLesson = {
+    targetClasses,
+    targetClass,
+    title,
+    desc,
+    videoUrl: videoUrl || null,
+    attachments: finalAttachments.length > 0 ? finalAttachments : null,
+    updatedAt: new Date().toISOString()
+  };
+
+  updateData(`lessons/${lessonId}`, updatedLesson).then(() => {
+    btnUpdate.disabled = false;
+    btnUpdate.innerHTML = `<i class="fa-solid fa-save"></i> บันทึกการแก้ไขบทเรียน`;
+    closeModal('modal-edit-lesson');
+    pendingLessonEditNewFiles = [];
+
+    lessonsData[lessonId] = { ...existingLesson, ...updatedLesson };
+    try {
+      localStorage.setItem('ag_lessons', JSON.stringify(lessonsData));
+    } catch (e) {}
+
+    showPopupSuccess("แก้ไขบทเรียนสำเร็จ!", `อัปเดตบทเรียน "${title}" (รวม ${finalAttachments.length} ไฟล์) เรียบร้อยแล้ว`);
+    logActivity(`แก้ไขบทเรียน: ${title}`);
+    renderCoursesList();
+  });
+}
+
+function deleteLesson(lessonId) {
+  const lesson = lessonsData[lessonId];
+  const title = lesson ? lesson.title : 'บทเรียน';
+
+  showPopupConfirm("ยืนยันลบบทเรียน", `คุณต้องการลบบทเรียน "${title}" ออกจากรายวิชานี้ใช่หรือไม่?`, "ลบบทเรียน", "warning").then((confirmed) => {
+    if (confirmed) {
+      deleteData(`lessons/${lessonId}`);
+      delete lessonsData[lessonId];
+      try {
+        localStorage.setItem('ag_lessons', JSON.stringify(lessonsData));
+      } catch (e) {}
+      showPopupSuccess("ลบบทเรียนสำเร็จ", `ลบบทเรียน "${title}" เรียบร้อยแล้ว`);
+      logActivity(`ลบบทเรียน: ${title}`);
+      renderCoursesList();
+    }
   });
 }
 
@@ -1905,19 +2503,37 @@ function renderCoursesList() {
   const isStudent = currentUser && currentUser.role === 'student';
   const studentClass = (currentUser && currentUser.classLevel) ? currentUser.classLevel.trim() : '';
 
-  // Populate level filter dropdown dynamically
-  if (levelFilter && levelFilter.options.length <= 1) {
+  // Populate level/room filter dropdown dynamically (preserving selected filter)
+  if (levelFilter) {
+    const prevSelected = levelFilter.value || 'all';
     const levelSet = new Set();
     Object.values(coursesData).forEach(c => {
-      if (c.level && c.level.trim()) levelSet.add(c.level.trim());
+      const targets = getCourseTargetList(c);
+      targets.forEach(t => {
+        if (t && t !== 'all') {
+          levelSet.add(t);
+          if (t.includes('/')) {
+            const base = t.split('/')[0].trim();
+            if (base) levelSet.add(base);
+          }
+        }
+      });
     });
     const sortedLevels = Array.from(levelSet).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
-    let levelOpts = `<option value="all">-- ทุกระดับชั้น --</option>`;
+    let levelOpts = `<option value="all">-- ทุกระดับชั้น / ทุกห้อง --</option>`;
     sortedLevels.forEach(lvl => {
-      levelOpts += `<option value="${lvl}">ระดับชั้น ${lvl}</option>`;
+      const labelPrefix = lvl.includes('/') ? 'ห้อง' : 'ระดับชั้น';
+      levelOpts += `<option value="${lvl}">${labelPrefix} ${lvl}</option>`;
     });
     levelFilter.innerHTML = levelOpts;
+    if (prevSelected !== 'all' && sortedLevels.includes(prevSelected)) {
+      levelFilter.value = prevSelected;
+    } else {
+      levelFilter.value = 'all';
+    }
   }
+
+  const activeSelectedLevel = levelFilter ? levelFilter.value : 'all';
 
   // Student eligibility filter
   if (isStudent) {
@@ -1926,11 +2542,17 @@ function renderCoursesList() {
     });
   }
 
-  // Level filter
-  if (selectedLevel !== 'all') {
+  // Level / Room filter
+  if (activeSelectedLevel !== 'all') {
     courseKeys = courseKeys.filter(courseId => {
       const c = coursesData[courseId];
-      return (c.level || '').trim() === selectedLevel;
+      const targets = getCourseTargetList(c);
+      if (targets.includes(activeSelectedLevel)) return true;
+      if (activeSelectedLevel.includes('/')) {
+        return isStudentEligibleForCourse(activeSelectedLevel, c);
+      } else {
+        return targets.some(t => t === activeSelectedLevel || t.startsWith(activeSelectedLevel + '/'));
+      }
     });
   }
 
@@ -1940,17 +2562,24 @@ function renderCoursesList() {
       const c = coursesData[courseId];
       const matchCourse = (c.name || '').toLowerCase().includes(searchQuery) ||
                           (c.code || '').toLowerCase().includes(searchQuery) ||
+                          (c.level || '').toLowerCase().includes(searchQuery) ||
                           (c.teacher || '').toLowerCase().includes(searchQuery);
       if (matchCourse) return true;
 
-      // Also search through its homeworks
+      // Also search through its homeworks or lessons
       const hasMatchingHw = Object.values(homeworkData).some(hw => {
         return hw.courseId === courseId && (
           (hw.title || '').toLowerCase().includes(searchQuery) ||
           (hw.desc || '').toLowerCase().includes(searchQuery)
         );
       });
-      return hasMatchingHw;
+      const hasMatchingLesson = Object.values(lessonsData).some(ls => {
+        return ls.courseId === courseId && (
+          (ls.title || '').toLowerCase().includes(searchQuery) ||
+          (ls.desc || '').toLowerCase().includes(searchQuery)
+        );
+      });
+      return hasMatchingHw || hasMatchingLesson;
     });
   }
 
@@ -1987,6 +2616,18 @@ function renderCoursesList() {
     const cleanTeacher = (course.teacher || 'ยังไม่ระบุ').trim().replace(/^"|"$/g, '');
     const cleanCode = (course.code || '-').trim();
     
+    // Find lessons for this course
+    const courseLessons = Object.keys(lessonsData)
+      .filter(lsId => {
+        const ls = lessonsData[lsId];
+        if (!ls || ls.courseId !== courseId) return false;
+        if (isStudent) {
+          return isStudentEligibleForHomework(studentClass, ls);
+        }
+        return true;
+      })
+      .map(lsId => ({ id: lsId, ...lessonsData[lsId] }));
+
     // Find homeworks for this course
     const courseHws = Object.keys(homeworkData)
       .filter(hwId => {
@@ -2011,7 +2652,10 @@ function renderCoursesList() {
                 <i class="${theme.icon}"></i> ${cleanCode}
               </span>
               <span class="course-pill-level">
-                <i class="fa-solid fa-graduation-cap"></i> ระดับชั้น ${course.level || '-'}
+                <i class="fa-solid fa-graduation-cap"></i> ชั้น/ห้อง ${course.level || '-'}
+              </span>
+              <span class="course-pill-count">
+                <i class="fa-solid fa-book-open-reader" style="color:#d97706;"></i> ${courseLessons.length} บทเรียน
               </span>
               <span class="course-pill-count">
                 <i class="fa-solid fa-clipboard-list" style="color:${theme.border};"></i> ${courseHws.length} ชิ้นงาน
@@ -2025,6 +2669,9 @@ function renderCoursesList() {
 
           ${(currentUser && currentUser.role !== 'student') ? `
             <div class="course-hero-actions">
+              <button class="course-glass-btn btn-glass-lesson" onclick="openCreateLessonModal('${courseId}')" title="เพิ่มบทเรียน รูปภาพ PDF หรือคลิปวิดีโอในวิชานี้">
+                <i class="fa-solid fa-book-open-reader"></i> เพิ่มบทเรียน
+              </button>
               <button class="course-glass-btn btn-glass-success" onclick="openCreateHomeworkModal('${courseId}')" title="สั่งการบ้านในวิชานี้">
                 <i class="fa-solid fa-plus-circle"></i> สั่งการบ้าน
               </button>
@@ -2038,8 +2685,124 @@ function renderCoursesList() {
           ` : ''}
         </div>
 
-        <!-- Course Content & Homework Grid -->
+        <!-- Course Content: Lessons & Homework Grid -->
         <div class="course-card-content">
+          <!-- SECTION A: LESSONS & LEARNING MATERIALS -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #f1f5f9;">
+            <div style="font-size:1.05rem; font-weight:800; color:#1e293b; display:flex; align-items:center; gap:8px;">
+              <i class="fa-solid fa-book-open-reader" style="color:#d97706;"></i> บทเรียนและสื่อการเรียนรู้ (${courseLessons.length} บทเรียน)
+            </div>
+            ${(currentUser && currentUser.role !== 'student') ? `
+              <button type="button" class="btn btn-sm" onclick="openCreateLessonModal('${courseId}')" style="background:#fffbeb; color:#b45309; border:1px solid #fde68a; border-radius:8px; font-weight:700; font-size:0.8rem; padding:4px 10px;">
+                <i class="fa-solid fa-plus"></i> เพิ่มบทเรียน
+              </button>
+            ` : ''}
+          </div>
+    `;
+
+    if (courseLessons.length === 0) {
+      html += `
+        <div style="padding:20px 18px; background:#fffdf7; border:1.5px dashed #fcd34d; border-radius:14px; text-align:center; color:#92400e; font-size:0.9rem; margin:10px 0 22px;">
+          <i class="fa-solid fa-book-open" style="font-size:1.45rem; color:#f59e0b; display:block; margin-bottom:5px;"></i>
+          ยังไม่มีบทเรียนหรือสื่อการสอนในวิชานี้ ${(currentUser && currentUser.role !== 'student') ? '(กดปุ่ม <strong>"เพิ่มบทเรียน"</strong> ด้านบนเพื่ออัปโหลดภาพ, PDF หรือลิงก์วิดีโอ)' : ''}
+        </div>
+      `;
+    } else {
+      html += `<div class="homework-grid" style="margin-bottom:24px;">`;
+      courseLessons.forEach(ls => {
+        const targets = ls.targetClasses || (ls.targetClass ? ls.targetClass.split(',').map(s => s.trim()) : ['all']);
+        const isTargetAll = targets.includes('all') || targets.length === 0;
+        const targetLabel = isTargetAll ? 'ทุกห้องเรียน' : 'ห้อง ' + targets.join(', ');
+        const embedUrl = getYouTubeEmbedUrl(ls.videoUrl);
+        const hasExternalVideo = ls.videoUrl && !embedUrl;
+        const atts = Array.isArray(ls.attachments) ? ls.attachments : [];
+
+        html += `
+          <div class="lesson-card-modern">
+            <div>
+              <div class="hw-card-top">
+                <span class="badge ${isTargetAll ? 'badge-purple' : 'badge-yellow'}" style="font-size:0.8rem; font-weight:700; padding:4px 10px; border-radius:8px;">
+                  <i class="${isTargetAll ? 'fa-solid fa-globe' : 'fa-solid fa-chalkboard'}"></i> ${targetLabel}
+                </span>
+                <span class="badge" style="background:#fef3c7; color:#b45309; border:1px solid #fde68a; font-weight:800; font-size:0.8rem; padding:4px 10px; border-radius:8px;">
+                  <i class="fa-solid fa-graduation-cap"></i> สื่อบทเรียน
+                </span>
+              </div>
+
+              <h4 class="hw-title-text" style="color:#78350f;">${ls.title}</h4>
+              ${ls.desc ? `<div class="hw-desc-text" style="background:#fffbeb; border-color:#fef3c7;">${ls.desc}</div>` : ''}
+
+              <!-- YouTube Video Embed -->
+              ${embedUrl ? `
+                <div style="margin:10px 0; border-radius:12px; overflow:hidden; border:1px solid #fde68a; box-shadow:0 2px 8px rgba(0,0,0,0.1); background:#000;">
+                  <div style="position:relative; padding-bottom:56.25%; height:0;">
+                    <iframe src="${embedUrl}" title="${ls.title || 'Lesson Video'}" style="position:absolute; top:0; left:0; width:100%; height:100%; border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+                  </div>
+                </div>
+              ` : ''}
+
+              <!-- External Video / Media Link Button -->
+              ${hasExternalVideo ? `
+                <div style="margin:8px 0;">
+                  <a href="${ls.videoUrl}" target="_blank" rel="noopener noreferrer" class="hw-attachment-btn" style="background:#fef2f2; border-color:#fecaca; color:#b91c1c; text-decoration:none;">
+                    <i class="fa-solid fa-circle-play" style="font-size:1.25rem; color:#ef4444;"></i>
+                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">🎬 เปิดดูวิดีโอ / สื่อการเรียนรู้</span>
+                    <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75rem; opacity:0.7;"></i>
+                  </a>
+                </div>
+              ` : ''}
+
+              <!-- Uploaded Images & PDF Files -->
+              ${atts.length > 0 ? `
+                <div style="display:flex; flex-direction:column; gap:7px; margin:10px 0;">
+                  ${atts.map((att, idx) => {
+                    const isPdf = att.type === 'pdf' || (att.url && (att.url.includes('application/pdf') || att.url.toLowerCase().includes('.pdf')));
+                    const safeUrl = (att.url || '').replace(/'/g, "\\'");
+                    const safeName = (att.name || `สื่อบทเรียน #${idx + 1}`).replace(/'/g, "\\'");
+                    return `
+                      ${!isPdf ? `
+                        <div style="border-radius:10px; overflow:hidden; border:1px solid #e2e8f0; cursor:pointer; max-height:190px; background:#f8fafc; display:flex; align-items:center; justify-content:center;" onclick="showPDFPreviewModal('${safeUrl}', '${safeName}')">
+                          <img src="${att.url}" alt="${safeName}" style="width:100%; max-height:190px; object-fit:cover; display:block;">
+                        </div>
+                      ` : ''}
+                      <button type="button" class="hw-attachment-btn" onclick="showPDFPreviewModal('${safeUrl}', '${safeName}')">
+                        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}" style="font-size:1.2rem; color:${isPdf ? '#ef4444' : '#2563eb'};"></i>
+                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">${isPdf ? '📕 เปิดอ่านเอกสาร PDF:' : '🖼️ ดูภาพขยาย:'} ${att.name || `ไฟล์ที่ ${idx + 1}`}</span>
+                        <i class="fa-solid fa-expand" style="font-size:0.78rem; opacity:0.6;"></i>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="hw-card-bottom" style="margin-top:10px; padding-top:10px; border-top:1px dashed #fde68a; display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:0.78rem; color:#92400e; font-weight:600;">
+                <i class="fa-regular fa-clock"></i> อัปเดต: ${ls.createdAt ? formatThaiDate(ls.createdAt.split('T')[0]) : '-'}
+              </span>
+              ${(currentUser && currentUser.role !== 'student') ? `
+                <div style="display:flex; gap:6px;">
+                  <button class="btn btn-sm btn-outline-primary" onclick="openEditLessonModal('${ls.id}')" title="แก้ไขบทเรียน" style="border-radius:8px; padding:5px 9px;">
+                    <i class="fa-solid fa-pen-to-square"></i> แก้ไข
+                  </button>
+                  <button class="btn btn-sm btn-outline-danger" onclick="deleteLesson('${ls.id}')" title="ลบบทเรียน" style="border-radius:8px; padding:5px 9px;">
+                    <i class="fa-solid fa-trash-can"></i>
+                  </button>
+                </div>
+              ` : `
+                <span class="badge badge-green" style="font-size:0.76rem; padding:3px 9px;">
+                  <i class="fa-solid fa-book-open-reader"></i> ศึกษาได้ตลอด 24 ชม.
+                </span>
+              `}
+            </div>
+          </div>
+        `;
+      });
+      html += `</div>`;
+    }
+
+    html += `
+          <!-- SECTION B: HOMEWORK & ASSIGNMENTS -->
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid #f1f5f9;">
             <div style="font-size:1.05rem; font-weight:800; color:#1e293b; display:flex; align-items:center; gap:8px;">
               <i class="fa-solid fa-layer-group" style="color:${theme.border};"></i> รายการการบ้านและภาระงาน (${courseHws.length} ชิ้น)
@@ -2063,17 +2826,27 @@ function renderCoursesList() {
         
         const subCount = submissionsData[hw.id] ? Object.keys(submissionsData[hw.id]).length : 0;
         
-        // Extract PDF / Attachment file info
-        let fileUrl = null;
-        let fileName = hw.title || 'เอกสารคำสั่งงาน';
-        if (hw.pdfs && Array.isArray(hw.pdfs) && hw.pdfs.length > 0 && hw.pdfs[0].url) {
-          fileUrl = hw.pdfs[0].url;
-          if (hw.pdfs[0].name) fileName = hw.pdfs[0].name;
+        // Extract all PDF / Image attachments for homework
+        const hwAttachments = [];
+        if (hw.pdfs && Array.isArray(hw.pdfs) && hw.pdfs.length > 0) {
+          hw.pdfs.forEach((p, idx) => {
+            if (p && p.url) {
+              hwAttachments.push({
+                url: p.url,
+                name: p.name || `${hw.title || 'เอกสารคำสั่งงาน'} (#${idx + 1})`,
+                type: p.type || ((p.url.includes('application/pdf') || p.url.toLowerCase().includes('pdf')) ? 'pdf' : 'image')
+              });
+            }
+          });
         } else if (hw.imageUrl) {
-          fileUrl = hw.imageUrl;
+          const isPdf = hw.imageUrl.includes('application/pdf') || hw.imageUrl.toLowerCase().includes('pdf');
+          hwAttachments.push({
+            url: hw.imageUrl,
+            name: hw.title || 'เอกสารคำสั่งงาน',
+            type: isPdf ? 'pdf' : 'image'
+          });
         }
 
-        const isPdf = fileUrl && (fileUrl.includes('application/pdf') || fileUrl.includes('.pdf') || fileUrl.toLowerCase().includes('pdf'));
         const targets = hw.targetClasses || (hw.targetClass ? hw.targetClass.split(',').map(s => s.trim()) : ['all']);
         const isTargetAll = targets.includes('all') || targets.length === 0;
         const targetLabel = isTargetAll ? 'ทุกห้องเรียน' : 'ห้อง ' + targets.join(', ');
@@ -2105,14 +2878,21 @@ function renderCoursesList() {
                 </div>
               ` : ''}
               
-              <!-- PDF / Image Attachment Button -->
-              ${fileUrl ? `
-                <div style="margin:8px 0;">
-                  <button type="button" class="hw-attachment-btn" onclick="showPDFPreviewModal('${fileUrl.replace(/'/g, "\\'")}', '${fileName.replace(/'/g, "\\'")}')">
-                    <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}" style="font-size:1.2rem; color:${isPdf ? '#ef4444' : '#2563eb'};"></i> 
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">📄 ${fileName}</span>
-                    <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75rem; opacity:0.6;"></i>
-                  </button>
+              <!-- PDF / Image Attachments List -->
+              ${hwAttachments.length > 0 ? `
+                <div style="display:flex; flex-direction:column; gap:6px; margin:8px 0;">
+                  ${hwAttachments.map((att) => {
+                    const isPdf = att.type === 'pdf' || (att.url && (att.url.includes('application/pdf') || att.url.toLowerCase().includes('pdf')));
+                    const safeUrl = (att.url || '').replace(/'/g, "\\'");
+                    const safeName = (att.name || 'เอกสารคำสั่งงาน').replace(/'/g, "\\'");
+                    return `
+                      <button type="button" class="hw-attachment-btn" onclick="showPDFPreviewModal('${safeUrl}', '${safeName}')">
+                        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}" style="font-size:1.2rem; color:${isPdf ? '#ef4444' : '#2563eb'};"></i> 
+                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;">📄 ${att.name}</span>
+                        <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.75rem; opacity:0.6;"></i>
+                      </button>
+                    `;
+                  }).join('')}
                 </div>
               ` : ''}
 
@@ -2224,7 +3004,8 @@ function openEditCourseModal(courseId) {
   document.getElementById('edit-course-code').value = course.code || '';
   document.getElementById('edit-course-name').value = course.name || '';
   
-  populateGradeLevelDropdowns('edit-course-level', course.level || '');
+  const existingLevels = getCourseTargetList(course);
+  renderCourseLevelChips('edit-course-level-chips-container', existingLevels);
   populateTeacherDropdowns();
 
   const teacherSelect = document.getElementById('edit-course-teacher');
@@ -2254,20 +3035,88 @@ function saveEditCourseForm(e) {
   const courseId = document.getElementById('edit-course-id').value;
   const code = document.getElementById('edit-course-code').value.trim();
   const name = document.getElementById('edit-course-name').value.trim();
-  const level = document.getElementById('edit-course-level').value.trim();
+  const selectedLevels = getSelectedCourseLevels('edit-course-level-chips-container');
   const teacher = document.getElementById('edit-course-teacher').value.trim();
+
+  if (selectedLevels.length === 0) {
+    showPopupWarning("กรุณาเลือกห้องเรียน / ระดับชั้น", "กรุณาคลิกเลือกอย่างน้อย 1 ห้องเรียน หรือระดับชั้นที่สอนในรายวิชานี้");
+    return;
+  }
+
+  const level = selectedLevels.join(', ');
 
   updateData(`courses/${courseId}`, {
     code,
     name,
     level,
+    levels: selectedLevels,
     teacher,
     updatedAt: new Date().toISOString()
   }).then(() => {
     closeModal('modal-edit-course');
-    showPopupSuccess("แก้ไขรายวิชาสำเร็จ!", `อัปเดตข้อมูลวิชา ${code} ${name} เรียบร้อยแล้ว`);
-    logActivity(`แก้ไขรายวิชา: ${code} ${name}`);
+    showPopupSuccess("แก้ไขรายวิชาสำเร็จ!", `อัปเดตข้อมูลวิชา ${code} ${name} (${level}) เรียบร้อยแล้ว`);
+    logActivity(`แก้ไขรายวิชา: ${code} ${name} (${level})`);
   });
+}
+
+function handleHwEditFilesSelect(input) {
+  if (input && input.files && input.files.length > 0) {
+    Array.from(input.files).forEach(f => pendingHwEditNewFiles.push(f));
+    input.value = '';
+  }
+  renderHwEditFilesList();
+}
+
+function removeHwEditExistingFile(idx) {
+  pendingHwEditExistingFiles.splice(idx, 1);
+  renderHwEditFilesList();
+}
+
+function removeHwEditNewFile(idx) {
+  pendingHwEditNewFiles.splice(idx, 1);
+  renderHwEditFilesList();
+}
+
+function renderHwEditFilesList() {
+  const currentFileDiv = document.getElementById('edit-hw-file-current');
+  if (!currentFileDiv) return;
+
+  const totalCount = pendingHwEditExistingFiles.length + pendingHwEditNewFiles.length;
+  if (totalCount === 0) {
+    currentFileDiv.innerHTML = '<span style="font-size:0.85rem; color:var(--text-muted);">ยังไม่มีไฟล์แนบ (เลือกเพิ่มได้หลายไฟล์)</span>';
+    return;
+  }
+
+  let html = `<div style="font-size:0.85rem; font-weight:700; color:#1e293b; margin-bottom:6px;">ไฟล์แนบทั้งหมด (${totalCount} ไฟล์):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">`;
+
+  pendingHwEditExistingFiles.forEach((att, idx) => {
+    const isPdf = att.type === 'pdf' || (att.url && (att.url.includes('application/pdf') || att.url.toLowerCase().includes('pdf')));
+    const safeUrl = (att.url || '').replace(/'/g, "\\'");
+    const safeName = (att.name || `ไฟล์ที่ ${idx + 1}`).replace(/'/g, "\\'");
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:5px; background:${isPdf ? '#fef2f2' : '#eff6ff'}; border:1.5px solid ${isPdf ? '#fecaca' : '#bfdbfe'}; border-radius:8px; padding:4px 8px; font-size:0.8rem; font-weight:600;">
+        <button type="button" onclick="showPDFPreviewModal('${safeUrl}', '${safeName}')" style="background:none; border:none; color:${isPdf ? '#dc2626' : '#1d4ed8'}; cursor:pointer; display:inline-flex; align-items:center; gap:5px; font-weight:600; padding:0;">
+          <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+          <span style="max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${att.name || `ไฟล์ที่ ${idx + 1}`}</span>
+        </button>
+        <button type="button" onclick="removeHwEditExistingFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.9rem; margin-left:2px;" title="ลบไฟล์นี้ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+
+  pendingHwEditNewFiles.forEach((f, idx) => {
+    const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+    html += `
+      <span style="display:inline-flex; align-items:center; gap:6px; background:#ecfdf5; border:1.5px solid #6ee7b7; color:#047857; border-radius:8px; padding:4px 9px; font-size:0.8rem; font-weight:700;">
+        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}"></i>
+        <span style="max-width:185px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">[ใหม่] ${f.name}</span>
+        <button type="button" onclick="removeHwEditNewFile(${idx})" style="background:none; border:none; color:#ef4444; cursor:pointer; padding:0 2px; font-size:0.9rem;" title="นำไฟล์ใหม่ออก"><i class="fa-solid fa-circle-xmark"></i></button>
+      </span>
+    `;
+  });
+
+  html += `</div>`;
+  currentFileDiv.innerHTML = html;
 }
 
 function openEditHomeworkModal(hwId) {
@@ -2285,27 +3134,27 @@ function openEditHomeworkModal(hwId) {
   const selectedTargets = hw.targetClasses || (hw.targetClass ? hw.targetClass.split(',').map(s => s.trim()) : ['all']);
   renderTargetClassChips('edit-hw-target-chips-container', hw.courseId, selectedTargets);
 
-  const currentFileDiv = document.getElementById('edit-hw-file-current');
-  let currentFileUrl = null;
-  let currentFileName = hw.title || 'ไฟล์แนบปัจจุบัน';
-  if (hw.pdfs && Array.isArray(hw.pdfs) && hw.pdfs.length > 0 && hw.pdfs[0].url) {
-    currentFileUrl = hw.pdfs[0].url;
-    if (hw.pdfs[0].name) currentFileName = hw.pdfs[0].name;
+  pendingHwEditExistingFiles = [];
+  if (hw.pdfs && Array.isArray(hw.pdfs) && hw.pdfs.length > 0) {
+    hw.pdfs.forEach((p, idx) => {
+      if (p && p.url) {
+        pendingHwEditExistingFiles.push({
+          name: p.name || `${hw.title || 'ไฟล์แนบ'} #${idx + 1}`,
+          url: p.url,
+          size: p.size || 0,
+          type: p.type || ((p.url.includes('application/pdf') || p.url.toLowerCase().includes('pdf')) ? 'pdf' : 'image')
+        });
+      }
+    });
   } else if (hw.imageUrl) {
-    currentFileUrl = hw.imageUrl;
+    pendingHwEditExistingFiles.push({
+      name: hw.title || 'ไฟล์แนบปัจจุบัน',
+      url: hw.imageUrl,
+      type: (hw.imageUrl.includes('application/pdf') || hw.imageUrl.toLowerCase().includes('pdf')) ? 'pdf' : 'image'
+    });
   }
-
-  if (currentFileUrl) {
-    const isPdf = currentFileUrl.includes('application/pdf') || currentFileUrl.includes('.pdf') || currentFileUrl.toLowerCase().includes('pdf');
-    currentFileDiv.innerHTML = `
-      <div style="font-size:0.88rem; color:var(--text-muted); margin-bottom:4px;">ไฟล์แนบปัจจุบัน:</div>
-      <button type="button" class="btn btn-sm ${isPdf ? 'btn-outline-danger' : 'btn-outline-primary'}" onclick="showPDFPreviewModal('${currentFileUrl.replace(/'/g, "\\'")}', '${currentFileName.replace(/'/g, "\\'")}')">
-        <i class="${isPdf ? 'fa-solid fa-file-pdf' : 'fa-solid fa-image'}" style="color:${isPdf ? '#ef4444' : '#2563eb'};"></i> ดูตัวอย่างไฟล์แนบปัจจุบัน (${currentFileName})
-      </button>
-    `;
-  } else {
-    currentFileDiv.innerHTML = '<span style="font-size:0.85rem; color:var(--text-muted);">ยังไม่มีไฟล์แนบ</span>';
-  }
+  pendingHwEditNewFiles = [];
+  renderHwEditFilesList();
 
   openModal('modal-edit-homework');
 }
@@ -2320,21 +3169,38 @@ async function saveEditHomeworkForm(e) {
   const maxScore = parseInt(document.getElementById('edit-hw-max-score').value) || 10;
   const dueDate = document.getElementById('edit-hw-due-date').value;
   const youtubeUrl = document.getElementById('edit-hw-youtube-url').value.trim();
-  const fileInput = document.getElementById('edit-hw-file').files[0];
+  const directFiles = document.getElementById('edit-hw-file').files;
+
+  const filesToUpload = [...pendingHwEditNewFiles];
+  if (directFiles && directFiles.length > 0) {
+    Array.from(directFiles).forEach(f => filesToUpload.push(f));
+  }
 
   const btnUpdate = document.getElementById('btn-update-hw');
   btnUpdate.disabled = true;
   btnUpdate.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...`;
 
   const existingHw = homeworkData[hwId] || {};
-  let imageUrl = existingHw.imageUrl || null;
-  let pdfs = existingHw.pdfs || null;
+  const finalPdfs = [...pendingHwEditExistingFiles];
 
-  if (fileInput) {
-    const uploadedUrl = await uploadImageFile(fileInput);
-    imageUrl = uploadedUrl;
-    pdfs = [{ name: fileInput.name, url: uploadedUrl, size: fileInput.size }];
+  if (filesToUpload.length > 0) {
+    for (let i = 0; i < filesToUpload.length; i++) {
+      const f = filesToUpload[i];
+      const uploadedUrl = await uploadImageFile(f);
+      if (uploadedUrl) {
+        const isPdf = (f.type === 'application/pdf') || (f.name && f.name.toLowerCase().endsWith('.pdf'));
+        finalPdfs.push({
+          name: f.name,
+          url: uploadedUrl,
+          size: f.size,
+          type: isPdf ? 'pdf' : 'image'
+        });
+      }
+    }
   }
+
+  const pdfs = finalPdfs.length > 0 ? finalPdfs : null;
+  const imageUrl = finalPdfs.length > 0 ? finalPdfs[0].url : null;
 
   const updatedHw = {
     targetClasses,
@@ -2353,6 +3219,7 @@ async function saveEditHomeworkForm(e) {
     btnUpdate.disabled = false;
     btnUpdate.innerHTML = `<i class="fa-solid fa-save"></i> บันทึกการแก้ไข`;
     closeModal('modal-edit-homework');
+    pendingHwEditNewFiles = [];
 
     // Backup to local client cache (localStorage)
     homeworkData[hwId] = { ...existingHw, ...updatedHw };
@@ -6148,9 +7015,9 @@ const hwDrawState = {
   isDrawing: false,
   tool: 'pen',          // 'pen' | 'select' | 'brush' | 'highlighter' | 'bucket' | 'text' | 'eraser' | 'pan' | FLOWCHART_SHAPE_TOOLS
   color: '#0f172a',
-  strokeSize: 4,
+  strokeSize: 3,
   paperType: 'lined',   // 'blank' | 'lined' | 'grid' | 'custom'
-  orientation: 'landscape', // 'landscape' (1100x780) | 'portrait' (820x1140)
+  orientation: 'portrait', // 'portrait' (820x1140) | 'landscape' (1100x780)
   zoom: 1,
   startX: 0,
   startY: 0,
@@ -6202,7 +7069,7 @@ function createBlankSheetEntry(index = 0) {
   return {
     id: `sheet_${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${index}`,
     paperType: hwDrawState.paperType || 'lined',
-    orientation: hwDrawState.orientation || 'landscape',
+    orientation: hwDrawState.orientation || 'portrait',
     customBgImage: hwDrawState.customBgImage || null,
     worksheetPdfPage: hwDrawState.worksheetPdfPage || 1,
     rasterData: null,
@@ -6254,6 +7121,7 @@ function openHomeworkDrawingStudio(autoLoadWorksheet = false, targetSheetIdx = n
   setTimeout(() => {
     // Initialize first sheet if none exist yet
     if (!Array.isArray(hwDrawState.sheets) || hwDrawState.sheets.length === 0) {
+      applyCanvasOrientationDimensions('portrait');
       hwDrawState.sheets = [createBlankSheetEntry(0)];
       hwDrawState.currentSheetIndex = 0;
       hwDrawState.shapes = [];
@@ -6383,8 +7251,7 @@ function renderHwSheetsNavTabs() {
     const shapeCount = Array.isArray(s.shapes) ? s.shapes.length : 0;
     return `
       <button type="button" class="hw-sheet-tab-btn ${isActive ? 'active' : ''}" onclick="switchHwCanvasSheet(${idx})" title="คลิกเพื่อเปิดและแก้ไข แผ่นที่ ${idx + 1}">
-        <i class="fa-regular fa-file-lines"></i> แผ่นที่ ${idx + 1}
-        ${shapeCount > 0 ? `<span style="font-size:0.7rem; opacity:0.85;">(${shapeCount})</span>` : ''}
+        #${idx + 1}${shapeCount > 0 ? `<span style="font-size:0.65rem; opacity:0.85;">(${shapeCount})</span>` : ''}
       </button>
     `;
   }).join('');
@@ -6471,6 +7338,27 @@ function toggleFlowchartMenuBar() {
   bar.style.display = isHidden ? 'flex' : 'none';
   if (btn) btn.classList.toggle('active', isHidden);
   if (caret) caret.className = isHidden ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+  setTimeout(fitHwCanvasStage, 60);
+}
+
+function toggleStudioCompactToolbar() {
+  const mainToolbar = document.getElementById('drawing-studio-main-toolbar');
+  const fcBar = document.getElementById('hw-flowchart-menubar');
+  const btn = document.getElementById('btn-toggle-studio-toolbar');
+  if (!mainToolbar) return;
+
+  const isHidden = mainToolbar.style.display === 'none';
+  mainToolbar.style.display = isHidden ? 'flex' : 'none';
+  if (!isHidden && fcBar) {
+    fcBar.style.display = 'none';
+  }
+  if (btn) {
+    btn.innerHTML = isHidden
+      ? `<i class="fa-solid fa-chevron-up"></i> ซ่อนแถบ`
+      : `<i class="fa-solid fa-chevron-down"></i> แสดงแถบเครื่องมือ`;
+    btn.style.background = isHidden ? '#0284c7' : '#10b981';
+  }
+  setTimeout(fitHwCanvasStage, 60);
 }
 
 function getHwCanvasCoords(e) {
@@ -7800,9 +8688,9 @@ function fitHwCanvasStage() {
   const drawCanvas = document.getElementById('hw-draw-canvas');
   if (!workspace || !drawCanvas) return;
 
-  const availW = Math.max(320, workspace.clientWidth - 28);
-  const availH = Math.max(280, workspace.clientHeight - 28);
-  const fitScale = Math.min(1.0, availW / drawCanvas.width, availH / drawCanvas.height);
+  const availW = Math.max(320, workspace.clientWidth - 14);
+  const availH = Math.max(280, workspace.clientHeight - 14);
+  const fitScale = Math.min(1.15, availW / drawCanvas.width, availH / drawCanvas.height);
   hwDrawState.zoom = Math.max(0.45, Math.round(fitScale * 100) / 100);
   applyHwCanvasZoom();
 }

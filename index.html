@@ -16,7 +16,7 @@
   
   <!-- FontAwesome 6.5.1 Icons CDN -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
-  <link rel="stylesheet" href="css/styles.css?v=8.19.0">
+  <link rel="stylesheet" href="css/styles.css?v=8.20.0">
 
   <!-- Firebase JS SDK (Compat version for smooth Realtime DB access) -->
   <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
@@ -134,7 +134,7 @@
             <label class="form-label" id="username-label">ชื่อผู้ใช้งาน หรือ รหัสประจำตัว (Username / Student ID)</label>
             <div class="input-with-icon">
               <i class="fa-solid fa-user input-icon"></i>
-              <input type="text" id="login-username" class="form-control" placeholder="เบอร์โทรศัพท์ (ครู) / รหัสประจำตัว (นักเรียน)" required autocomplete="username">
+              <input type="text" id="login-username" class="form-control" placeholder="ชื่อผู้ใช้งาน / รหัสประจำตัวนักเรียน" required autocomplete="username">
             </div>
           </div>
 
@@ -464,13 +464,16 @@
                   <i class="fa-solid fa-book-bookmark"></i>
                 </div>
                 <div>
-                  <h3 style="font-size:1.35rem; font-weight:800; color:#0f172a; margin:0; line-height:1.2;">รายวิชาและการบ้าน</h3>
-                  <span style="font-size:0.84rem; color:var(--text-muted);">จัดการรายวิชา มอบหมายการบ้าน เอกสาร PDF คลิปวิดีโอ และตรวจส่งงาน</span>
+                  <h3 style="font-size:1.35rem; font-weight:800; color:#0f172a; margin:0; line-height:1.2;">รายวิชา บทเรียน และการบ้าน</h3>
+                  <span style="font-size:0.84rem; color:var(--text-muted);">จัดการรายวิชา เพิ่มบทเรียน (รูปภาพ, เอกสาร PDF, คลิปวิดีโอ) มอบหมายการบ้าน และตรวจส่งงาน</span>
                 </div>
               </div>
               <div class="teacher-only" style="display:flex; gap:10px; flex-wrap:wrap;">
                 <button class="btn btn-primary" onclick="openAddCourseModal()" style="border-radius:12px; font-weight:700; padding:9px 18px; box-shadow:0 3px 8px rgba(37,99,235,0.25);">
                   <i class="fa-solid fa-folder-plus"></i> สร้างรายวิชาใหม่
+                </button>
+                <button class="btn" onclick="openCreateLessonModal()" style="border-radius:12px; font-weight:700; padding:9px 18px; background:linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color:#fff; border:none; box-shadow:0 3px 8px rgba(245,158,11,0.3);">
+                  <i class="fa-solid fa-book-open-reader"></i> เพิ่มบทเรียนใหม่
                 </button>
                 <button class="btn btn-success" onclick="openCreateHomeworkModal()" style="border-radius:12px; font-weight:700; padding:9px 18px; box-shadow:0 3px 8px rgba(16,185,129,0.25);">
                   <i class="fa-solid fa-plus-circle"></i> สั่งการบ้านใหม่
@@ -482,7 +485,7 @@
             <div class="no-print" style="display:flex; gap:12px; margin-bottom:20px; flex-wrap:wrap; align-items:center; background:#f8fafc; padding:12px 16px; border-radius:14px; border:1px solid #e2e8f0;">
               <div style="flex:1; min-width:240px;" class="input-with-icon">
                 <i class="fa-solid fa-magnifying-glass input-icon"></i>
-                <input type="text" id="course-search-input" class="form-control" placeholder="ค้นหา ชื่อวิชา, รหัสวิชา, หรือหัวข้อการบ้าน..." oninput="renderCoursesList()" style="border-radius:10px;">
+                <input type="text" id="course-search-input" class="form-control" placeholder="ค้นหา ชื่อวิชา, รหัสวิชา, บทเรียน หรือหัวข้อการบ้าน..." oninput="renderCoursesList()" style="border-radius:10px;">
               </div>
               <div style="width:180px;">
                 <select id="course-level-filter" class="form-control" onchange="renderCoursesList()" style="padding-left:12px; font-weight:700; border-radius:10px; border-color:#cbd5e1; color:#0f172a;">
@@ -809,7 +812,7 @@
 
   <!-- Modal 3: Add Course Modal -->
   <div class="modal-overlay" id="modal-add-course">
-    <div class="modal-container">
+    <div class="modal-container" style="max-width:600px;">
       <div class="modal-header">
         <h3 class="modal-title"><i class="fa-solid fa-folder-plus"></i> สร้างรายวิชาใหม่</h3>
         <button class="btn-close-modal" onclick="closeModal('modal-add-course')"><i class="fa-solid fa-xmark"></i></button>
@@ -819,27 +822,35 @@
           <div style="display:grid; grid-template-columns:1fr 2fr; gap:14px;">
             <div class="form-group">
               <label class="form-label">รหัสวิชา *</label>
-              <input type="text" id="course-code" class="form-control" style="padding-left:14px;" required placeholder="เช่น ว21101">
+              <input type="text" id="course-code" class="form-control" style="padding-left:14px;" required placeholder="เช่น อ32102">
             </div>
             <div class="form-group">
               <label class="form-label">ชื่อรายวิชา *</label>
-              <input type="text" id="course-name" class="form-control" style="padding-left:14px;" required placeholder="เช่น วิทยาการคำนวณ 1">
+              <input type="text" id="course-name" class="form-control" style="padding-left:14px;" required placeholder="เช่น ภาษาอังกฤษพื้นฐาน">
             </div>
           </div>
 
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
-            <div class="form-group">
-              <label class="form-label">ระดับชั้น *</label>
-              <select id="course-level" class="form-control" required>
-                <option value="">-- เลือกระดับชั้น --</option>
-              </select>
+          <div class="form-group">
+            <label class="form-label">ครูผู้สอน *</label>
+            <select id="course-teacher" class="form-control" required>
+              <option value="">-- เลือกครูผู้สอน --</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label class="form-label" style="margin:0;">
+                <i class="fa-solid fa-users-rectangle" style="color:var(--primary);"></i> ระดับชั้น / ห้องเรียนที่สอน (เลือกได้ 1 ห้อง หรือหลายห้อง) *
+              </label>
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="promptAddCustomCourseRoom('course-level-chips-container')" style="border-radius:8px; font-weight:700; font-size:0.76rem; padding:2px 9px;">
+                <i class="fa-solid fa-plus"></i> เพิ่มห้อง/ชั้นเอง
+              </button>
             </div>
-            <div class="form-group">
-              <label class="form-label">ครูผู้สอน *</label>
-              <select id="course-teacher" class="form-control" required>
-                <option value="">-- เลือกครูผู้สอน --</option>
-              </select>
+            <div id="course-level-summary" style="font-size:0.8rem; font-weight:700; color:var(--primary); margin-bottom:6px;">ยังไม่ได้เลือกห้องเรียน / ระดับชั้น</div>
+            <div id="course-level-chips-container" class="target-class-chips-container" style="max-height:210px; overflow-y:auto; flex-direction:column; align-items:stretch; gap:8px; padding:10px;">
+              <!-- Rendered dynamically with all grade levels & rooms in system -->
             </div>
+            <input type="hidden" id="course-level">
           </div>
         </div>
         <div class="modal-footer">
@@ -907,8 +918,9 @@
           </div>
 
           <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label"><i class="fa-solid fa-paperclip" style="color:var(--primary);"></i> แนบไฟล์เอกสาร PDF หรือ ไฟล์รูปภาพ คำสั่งงาน</label>
-            <input type="file" id="hw-img-file" class="form-control" accept="application/pdf,image/*">
+            <label class="form-label"><i class="fa-solid fa-paperclip" style="color:var(--primary);"></i> แนบไฟล์เอกสาร PDF หรือ ไฟล์รูปภาพ คำสั่งงาน (เลือกได้หลายไฟล์)</label>
+            <input type="file" id="hw-img-file" class="form-control" accept="application/pdf,image/*,.pdf" multiple onchange="handleHwCreateFilesSelect(this)">
+            <div id="hw-create-files-list" style="margin-top:8px;"></div>
           </div>
         </div>
         <div class="modal-footer">
@@ -924,7 +936,7 @@
 
   <!-- Modal 4.1: Edit Course Modal -->
   <div class="modal-overlay" id="modal-edit-course">
-    <div class="modal-container">
+    <div class="modal-container" style="max-width:600px;">
       <div class="modal-header">
         <h3 class="modal-title"><i class="fa-solid fa-pen-to-square"></i> แก้ไขข้อมูลรายวิชา</h3>
         <button class="btn-close-modal" onclick="closeModal('modal-edit-course')"><i class="fa-solid fa-xmark"></i></button>
@@ -943,19 +955,27 @@
             </div>
           </div>
 
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
-            <div class="form-group">
-              <label class="form-label">ระดับชั้น *</label>
-              <select id="edit-course-level" class="form-control" required>
-                <option value="">-- เลือกระดับชั้น --</option>
-              </select>
+          <div class="form-group">
+            <label class="form-label">ครูผู้สอน *</label>
+            <select id="edit-course-teacher" class="form-control" required>
+              <option value="">-- เลือกครูผู้สอน --</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label class="form-label" style="margin:0;">
+                <i class="fa-solid fa-users-rectangle" style="color:var(--primary);"></i> ระดับชั้น / ห้องเรียนที่สอน (เลือกได้ 1 ห้อง หรือหลายห้อง) *
+              </label>
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="promptAddCustomCourseRoom('edit-course-level-chips-container')" style="border-radius:8px; font-weight:700; font-size:0.76rem; padding:2px 9px;">
+                <i class="fa-solid fa-plus"></i> เพิ่มห้อง/ชั้นเอง
+              </button>
             </div>
-            <div class="form-group">
-              <label class="form-label">ครูผู้สอน *</label>
-              <select id="edit-course-teacher" class="form-control" required>
-                <option value="">-- เลือกครูผู้สอน --</option>
-              </select>
+            <div id="edit-course-level-summary" style="font-size:0.8rem; font-weight:700; color:var(--primary); margin-bottom:6px;">ยังไม่ได้เลือกห้องเรียน / ระดับชั้น</div>
+            <div id="edit-course-level-chips-container" class="target-class-chips-container" style="max-height:210px; overflow-y:auto; flex-direction:column; align-items:stretch; gap:8px; padding:10px;">
+              <!-- Rendered dynamically with all grade levels & rooms in system -->
             </div>
+            <input type="hidden" id="edit-course-level">
           </div>
         </div>
         <div class="modal-footer">
@@ -1017,14 +1037,146 @@
           </div>
 
           <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label"><i class="fa-solid fa-paperclip" style="color:var(--primary);"></i> แนบไฟล์เอกสาร PDF หรือ ไฟล์รูปภาพ คำสั่งงาน</label>
-            <input type="file" id="edit-hw-file" class="form-control" accept="application/pdf,image/*">
+            <label class="form-label"><i class="fa-solid fa-paperclip" style="color:var(--primary);"></i> เพิ่มไฟล์เอกสาร PDF หรือ ไฟล์รูปภาพ คำสั่งงาน (เลือกเพิ่มได้หลายไฟล์)</label>
+            <input type="file" id="edit-hw-file" class="form-control" accept="application/pdf,image/*,.pdf" multiple onchange="handleHwEditFilesSelect(this)">
             <div id="edit-hw-file-current" style="margin-top:8px;"></div>
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" onclick="closeModal('modal-edit-homework')">ยกเลิก</button>
           <button type="submit" class="btn btn-primary" id="btn-update-hw"><i class="fa-solid fa-save"></i> บันทึกการแก้ไข</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- Modal 4.3: Create Lesson Modal (เพิ่มบทเรียน / สื่อการเรียนรู้) -->
+  <div class="modal-overlay" id="modal-create-lesson">
+    <div class="modal-container">
+      <div class="modal-header" style="background:linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border-bottom:2px solid #f59e0b;">
+        <h3 class="modal-title" style="color:#92400e;"><i class="fa-solid fa-book-open-reader" style="color:#d97706 !important;"></i> เพิ่มบทเรียน / สื่อการเรียนรู้ใหม่</h3>
+        <button class="btn-close-modal" onclick="closeModal('modal-create-lesson')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form onsubmit="saveLessonForm(event)">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">เลือกรายวิชา *</label>
+            <select id="lesson-course-id" class="form-control" style="padding-left:14px;" required onchange="renderTargetClassChips('lesson-target-chips-container', this.value)">
+              <!-- Options loaded dynamically -->
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+              <span><i class="fa-solid fa-users-rectangle"></i> ห้องเรียนที่เข้าเรียนได้ (เลือกได้มากกว่า 1 ห้อง) *</span>
+              <span style="font-size:0.82rem; font-weight:600; color:#d97706;" id="lesson-target-summary">ทุกห้องเรียน</span>
+            </label>
+            <div id="lesson-target-chips-container" class="target-class-chips-container">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">ชื่อบทเรียน / หัวข้อเรื่อง *</label>
+            <input type="text" id="lesson-title" class="form-control" style="padding-left:14px;" required placeholder="เช่น Unit 1: Present Simple Tense & Daily Routines">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">เนื้อหาบทเรียน / คำอธิบายประกอบการศึกษา</label>
+            <textarea id="lesson-desc" class="form-control" style="height:95px; resize:vertical;" placeholder="พิมพ์สรุปเนื้อหา คำศัพท์ หรือคำแนะนำให้นักเรียนศึกษา..."></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label"><i class="fa-solid fa-video" style="color:#ef4444;"></i> ลิงก์วิดีโอบทเรียน (YouTube, Google Drive, TikTok, Canva หรือลิงก์สื่ออื่นๆ)</label>
+            <div class="input-with-icon">
+              <i class="fa-brands fa-youtube input-icon" style="color:#ef4444 !important;"></i>
+              <input type="url" id="lesson-video-url" class="form-control" placeholder="วางลิงก์ YouTube (เล่นในเว็บได้ทันที) หรือลิงก์วิดีโอ/สื่อภายนอก...">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label class="form-label" style="margin:0;"><i class="fa-solid fa-file-circle-plus" style="color:#2563eb;"></i> แนบไฟล์ภาพประกอบ หรือ ไฟล์เอกสาร PDF บทเรียน (เพิ่มได้หลายไฟล์)</label>
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="document.getElementById('lesson-files').click()" style="border-radius:8px; font-weight:700; font-size:0.78rem; padding:3px 10px;">
+                <i class="fa-solid fa-plus"></i> เลือกเพิ่มไฟล์ภาพ / PDF
+              </button>
+            </div>
+            <input type="file" id="lesson-files" class="form-control" accept="application/pdf,image/*,.pdf" multiple onchange="handleLessonCreateFilesSelect(this)">
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">
+              <i class="fa-solid fa-circle-info"></i> สามารถกดเลือกไฟล์เพิ่มทีละไฟล์ หรือเลือกหลายไฟล์พร้อมกันได้ไม่จำกัด (ทั้งรูปภาพและ PDF)
+            </div>
+            <div id="lesson-create-files-preview" style="margin-top:8px;"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-create-lesson')">ยกเลิก</button>
+          <button type="submit" class="btn" id="btn-save-lesson" style="background:linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color:#fff; border:none; font-weight:700;">
+            <i class="fa-solid fa-cloud-arrow-up"></i> บันทึกและเผยแพร่บทเรียน
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- Modal 4.4: Edit Lesson Modal (แก้ไขบทเรียน) -->
+  <div class="modal-overlay" id="modal-edit-lesson">
+    <div class="modal-container">
+      <div class="modal-header" style="background:linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border-bottom:2px solid #f59e0b;">
+        <h3 class="modal-title" style="color:#92400e;"><i class="fa-solid fa-pen-to-square" style="color:#d97706 !important;"></i> แก้ไขข้อมูลบทเรียน</h3>
+        <button class="btn-close-modal" onclick="closeModal('modal-edit-lesson')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form onsubmit="saveEditLessonForm(event)">
+        <input type="hidden" id="edit-lesson-id">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">ชื่อบทเรียน / หัวข้อเรื่อง *</label>
+            <input type="text" id="edit-lesson-title" class="form-control" style="padding-left:14px;" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+              <span><i class="fa-solid fa-users-rectangle"></i> ห้องเรียนที่เข้าเรียนได้ (เลือกได้มากกว่า 1 ห้อง) *</span>
+              <span style="font-size:0.82rem; font-weight:600; color:#d97706;" id="edit-lesson-target-summary">ทุกห้องเรียน</span>
+            </label>
+            <div id="edit-lesson-target-chips-container" class="target-class-chips-container">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">เนื้อหาบทเรียน / คำอธิบายประกอบการศึกษา</label>
+            <textarea id="edit-lesson-desc" class="form-control" style="height:95px; resize:vertical;"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label"><i class="fa-solid fa-video" style="color:#ef4444;"></i> ลิงก์วิดีโอบทเรียน (YouTube หรือลิงก์สื่อภายนอก)</label>
+            <div class="input-with-icon">
+              <i class="fa-brands fa-youtube input-icon" style="color:#ef4444 !important;"></i>
+              <input type="url" id="edit-lesson-video-url" class="form-control" placeholder="วางลิงก์ YouTube หรือลิงก์วิดีโอ/สื่อการสอน...">
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label class="form-label" style="margin:0;"><i class="fa-solid fa-file-circle-plus" style="color:#2563eb;"></i> เพิ่มไฟล์ภาพ หรือ ไฟล์ PDF บทเรียน (แนบเพิ่มได้หลายไฟล์)</label>
+              <button type="button" class="btn btn-sm btn-outline-primary" onclick="document.getElementById('edit-lesson-files').click()" style="border-radius:8px; font-weight:700; font-size:0.78rem; padding:3px 10px;">
+                <i class="fa-solid fa-plus"></i> เลือกเพิ่มไฟล์ภาพ / PDF
+              </button>
+            </div>
+            <input type="file" id="edit-lesson-files" class="form-control" accept="application/pdf,image/*,.pdf" multiple onchange="handleLessonEditFilesSelect(this)">
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:4px;">
+              <i class="fa-solid fa-circle-info"></i> ไฟล์ที่เลือกใหม่จะถูกนำไปรวมต่อท้ายไฟล์ปัจจุบัน (สามารถกดกากบาท <i class="fa-solid fa-xmark" style="color:#ef4444;"></i> เพื่อลบเฉพาะไฟล์ที่ไม่ต้องการออกได้)
+            </div>
+            <div id="edit-lesson-files-current" style="margin-top:8px;"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('modal-edit-lesson')">ยกเลิก</button>
+          <button type="submit" class="btn" id="btn-update-lesson" style="background:linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color:#fff; border:none; font-weight:700;">
+            <i class="fa-solid fa-save"></i> บันทึกการแก้ไขบทเรียน
+          </button>
         </div>
       </form>
     </div>
@@ -1766,132 +1918,129 @@
   <div class="modal-overlay" id="modal-homework-canvas" style="z-index: 2200;">
     <div class="modal-container drawing-studio-modal-container" id="drawing-studio-container">
       
-      <!-- Studio Top Header -->
+      <!-- Studio Top Header (Ultra-Compact Edition) -->
       <div class="drawing-studio-header">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <div style="width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg, #4f46e5, #db2777); display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:1.1rem; box-shadow:0 2px 8px rgba(219,39,119,0.4);">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <div style="width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg, #4f46e5, #db2777); display:flex; align-items:center; justify-content:center; color:#ffffff; font-size:0.9rem; flex-shrink:0;">
             <i class="fa-solid fa-palette"></i>
           </div>
-          <div>
-            <h4 style="margin:0; font-size:1.05rem; font-weight:800; color:#ffffff; display:flex; align-items:center; gap:8px;">
-              <span>กระดานเขียนงาน & วาดภาพระบายสี (iPad Studio)</span>
-              <span id="hw-canvas-sheet-badge" class="badge badge-purple" style="font-size:0.74rem; padding:2px 8px;">แผ่นที่ 1</span>
+          <div style="min-width:0;">
+            <h4 style="margin:0; font-size:0.9rem; font-weight:800; color:#ffffff; display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+              <span>กระดานเขียนงาน</span>
+              <span id="hw-canvas-sheet-badge" class="badge badge-purple" style="font-size:0.68rem; padding:1px 6px;">แผ่นที่ 1</span>
             </h4>
-            <div id="hw-canvas-subtitle" style="font-size:0.78rem; color:#94a3b8;">เขียนด้วยลายมือ วาดรูปทรง และระบายสีส่งครูได้โดยตรง</div>
+            <div id="hw-canvas-subtitle" style="font-size:0.7rem; color:#94a3b8; display:none;"></div>
           </div>
         </div>
 
+        <!-- Inline Multi-Sheet Switcher inside Header -->
+        <div style="display:flex; align-items:center; gap:4px; background:#0f172a; padding:2px 6px; border-radius:8px; border:1px solid #334155;">
+          <button type="button" class="btn btn-sm" id="btn-prev-hw-sheet" onclick="switchToPrevHwSheet()" style="background:transparent; color:#e2e8f0; border:none; padding:2px 5px; font-size:0.72rem;" title="แผ่นก่อนหน้า">
+            <i class="fa-solid fa-chevron-left"></i>
+          </button>
+          <div class="hw-sheets-tabs-list" id="hw-sheets-tabs-list" style="gap:3px;">
+            <!-- Rendered dynamically -->
+          </div>
+          <button type="button" class="btn btn-sm" id="btn-next-hw-sheet" onclick="switchToNextHwSheet()" style="background:transparent; color:#e2e8f0; border:none; padding:2px 5px; font-size:0.72rem;" title="แผ่นถัดไป">
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
+          <button type="button" class="btn btn-sm" onclick="saveHwCanvasAndNewPage()" style="background:linear-gradient(135deg, #0284c7, #2563eb); color:#ffffff; border:none; border-radius:6px; padding:2px 8px; font-size:0.72rem; font-weight:800;" title="เพิ่มแผ่นกระดาษใหม่">
+            <i class="fa-solid fa-plus"></i> เพิ่มหน้า
+          </button>
+        </div>
+
         <!-- Paper Templates, Teacher Worksheet Overlay & Window Actions -->
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
           <!-- Paper Style Selector -->
-          <div style="display:flex; align-items:center; background:#0f172a; padding:3px; border-radius:10px; border:1px solid #334155; gap:3px;">
-            <button type="button" class="btn btn-sm hw-paper-btn active" id="btn-paper-blank" onclick="setHwCanvasPaper('blank')" style="padding:4px 9px; font-size:0.76rem; font-weight:700; border-radius:7px; background:#2563eb; color:#fff; border:none;" title="กระดาษขาว">
-              <i class="fa-regular fa-file"></i> กระดาษขาว
+          <div style="display:flex; align-items:center; background:#0f172a; padding:2px; border-radius:8px; border:1px solid #334155; gap:2px;">
+            <button type="button" class="btn btn-sm hw-paper-btn active" id="btn-paper-blank" onclick="setHwCanvasPaper('blank')" style="padding:2px 7px; font-size:0.72rem; font-weight:700; border-radius:6px; background:#2563eb; color:#fff; border:none;" title="กระดาษขาว">
+              ขาว
             </button>
-            <button type="button" class="btn btn-sm hw-paper-btn" id="btn-paper-lined" onclick="setHwCanvasPaper('lined')" style="padding:4px 9px; font-size:0.76rem; font-weight:700; border-radius:7px; background:transparent; color:#cbd5e1; border:none;" title="กระดาษมีเส้นบรรทัดสำหรับเขียนข้อความ">
-              <i class="fa-solid fa-align-justify"></i> เส้นบรรทัด
+            <button type="button" class="btn btn-sm hw-paper-btn" id="btn-paper-lined" onclick="setHwCanvasPaper('lined')" style="padding:2px 7px; font-size:0.72rem; font-weight:700; border-radius:6px; background:transparent; color:#cbd5e1; border:none;" title="กระดาษมีเส้นบรรทัด">
+              มีเส้น
             </button>
-            <button type="button" class="btn btn-sm hw-paper-btn" id="btn-paper-grid" onclick="setHwCanvasPaper('grid')" style="padding:4px 9px; font-size:0.76rem; font-weight:700; border-radius:7px; background:transparent; color:#cbd5e1; border:none;" title="กระดาษตารางกริดสำหรับวาดผังงาน/รูปทรง">
-              <i class="fa-solid fa-border-all"></i> ตารางกริด
+            <button type="button" class="btn btn-sm hw-paper-btn" id="btn-paper-grid" onclick="setHwCanvasPaper('grid')" style="padding:2px 7px; font-size:0.72rem; font-weight:700; border-radius:6px; background:transparent; color:#cbd5e1; border:none;" title="กระดาษตารางกริด">
+              กริด
             </button>
           </div>
 
-          <!-- Orientation Toggle (Landscape vs Portrait A4) -->
-          <button type="button" class="btn btn-sm" id="btn-canvas-orientation" onclick="toggleHwCanvasOrientation()" style="background:#334155; color:#f8fafc; border:1px solid #475569; border-radius:9px; padding:5px 10px; font-size:0.76rem; font-weight:700;" title="สลับกระดาษแนวนอน / แนวตั้ง">
-            <i class="fa-solid fa-rotate"></i> <span id="hw-orientation-label">แนวนอน</span>
+          <!-- Orientation Toggle -->
+          <button type="button" class="btn btn-sm" id="btn-canvas-orientation" onclick="toggleHwCanvasOrientation()" style="background:#334155; color:#f8fafc; border:1px solid #475569; border-radius:7px; padding:3px 7px; font-size:0.72rem; font-weight:700;" title="สลับแนวนอน / แนวตั้ง">
+            <i class="fa-solid fa-rotate"></i> <span id="hw-orientation-label">แนวตั้ง (A4)</span>
           </button>
 
-          <!-- Teacher Worksheet Loader Button (Shown when homework has PDF/Image) -->
-          <button type="button" class="btn btn-sm" id="btn-load-teacher-worksheet" onclick="loadTeacherWorksheetToCanvas()" style="display:none; background:linear-gradient(135deg, #d97706, #ea580c); color:#ffffff; border:none; border-radius:9px; padding:5px 11px; font-size:0.78rem; font-weight:800; box-shadow:0 2px 8px rgba(234,88,12,0.35);" title="ดึงรูปหรือไฟล์ PDF โจทย์ของครูมาเป็นพื้นหลังเพื่อเขียนตอบทับ">
-            <i class="fa-solid fa-file-import"></i> ดึงใบงานครูมาเขียนทับ
+          <!-- Teacher Worksheet Loader Button -->
+          <button type="button" class="btn btn-sm" id="btn-load-teacher-worksheet" onclick="loadTeacherWorksheetToCanvas()" style="display:none; background:linear-gradient(135deg, #d97706, #ea580c); color:#ffffff; border:none; border-radius:7px; padding:3px 9px; font-size:0.73rem; font-weight:800;" title="ดึงใบงานของครูมาเขียนตอบทับ">
+            <i class="fa-solid fa-file-import"></i> ดึงใบงานครู
           </button>
 
-          <!-- PDF Page Selector when teacher worksheet is multi-page PDF -->
-          <div id="hw-worksheet-pdf-pager" style="display:none; align-items:center; gap:4px; background:#0f172a; padding:3px 8px; border-radius:9px; border:1px solid #475569;">
-            <button type="button" class="btn btn-sm" onclick="changeWorksheetPdfPage(-1)" style="padding:2px 6px; background:#334155; color:#fff; border:none; border-radius:6px; font-size:0.75rem;"><i class="fa-solid fa-chevron-left"></i></button>
-            <span id="hw-worksheet-pdf-page-text" style="font-size:0.75rem; font-weight:700; color:#f8fafc; padding:0 4px;">หน้า 1/1</span>
-            <button type="button" class="btn btn-sm" onclick="changeWorksheetPdfPage(1)" style="padding:2px 6px; background:#334155; color:#fff; border:none; border-radius:6px; font-size:0.75rem;"><i class="fa-solid fa-chevron-right"></i></button>
+          <!-- PDF Page Selector -->
+          <div id="hw-worksheet-pdf-pager" style="display:none; align-items:center; gap:3px; background:#0f172a; padding:2px 6px; border-radius:7px; border:1px solid #475569;">
+            <button type="button" class="btn btn-sm" onclick="changeWorksheetPdfPage(-1)" style="padding:1px 5px; background:#334155; color:#fff; border:none; border-radius:5px; font-size:0.7rem;"><i class="fa-solid fa-chevron-left"></i></button>
+            <span id="hw-worksheet-pdf-page-text" style="font-size:0.7rem; font-weight:700; color:#f8fafc;">1/1</span>
+            <button type="button" class="btn btn-sm" onclick="changeWorksheetPdfPage(1)" style="padding:1px 5px; background:#334155; color:#fff; border:none; border-radius:5px; font-size:0.7rem;"><i class="fa-solid fa-chevron-right"></i></button>
           </div>
 
           <!-- Custom Background Image Upload -->
           <input type="file" id="hw-canvas-bg-upload" accept="image/*" style="display:none;" onchange="handleCustomCanvasBgUpload(this)">
-          <button type="button" class="btn btn-sm" onclick="document.getElementById('hw-canvas-bg-upload').click()" style="background:#334155; color:#e2e8f0; border:1px solid #475569; border-radius:9px; padding:5px 10px; font-size:0.76rem; font-weight:700;" title="นำเข้ารูปภาพจากเครื่องมาวาดหรือระบายสีทับ">
-            <i class="fa-regular fa-image"></i> นำเข้ารูปพื้นหลัง
+          <button type="button" class="btn btn-sm" onclick="document.getElementById('hw-canvas-bg-upload').click()" style="background:#334155; color:#e2e8f0; border:1px solid #475569; border-radius:7px; padding:3px 7px; font-size:0.72rem; font-weight:700;" title="นำเข้ารูปพื้นหลัง">
+            <i class="fa-regular fa-image"></i> รูปพื้นหลัง
+          </button>
+
+          <!-- Collapse / Expand Toolbar Button for Maximum Paper Area -->
+          <button type="button" class="btn btn-sm" id="btn-toggle-studio-toolbar" onclick="toggleStudioCompactToolbar()" style="background:#0284c7; color:#ffffff; border:none; border-radius:7px; padding:3px 8px; font-size:0.72rem; font-weight:800;" title="ซ่อน/แสดงแถบเครื่องมือเพื่อขยายพื้นที่กระดาษ">
+            <i class="fa-solid fa-chevron-up" id="studio-toolbar-caret"></i> ซ่อนแถบ
           </button>
 
           <!-- Fullscreen Toggle -->
-          <button type="button" class="btn btn-sm" onclick="toggleHwCanvasFullscreen()" style="background:#334155; color:#ffffff; border:none; border-radius:9px; padding:5px 10px; font-size:0.8rem;" title="ขยายเต็มจอ / ย่อหน้าต่าง">
+          <button type="button" class="btn btn-sm" onclick="toggleHwCanvasFullscreen()" style="background:#334155; color:#ffffff; border:none; border-radius:7px; padding:3px 7px; font-size:0.74rem;" title="ขยายเต็มจอ">
             <i class="fa-solid fa-expand" id="hw-fullscreen-icon"></i>
           </button>
 
           <!-- Close Button -->
-          <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('modal-homework-canvas')" style="border-radius:9px; padding:5px 11px; font-weight:800; font-size:0.8rem;">
+          <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('modal-homework-canvas')" style="border-radius:7px; padding:3px 8px; font-weight:800; font-size:0.74rem;">
             <i class="fa-solid fa-xmark"></i> ปิด
           </button>
         </div>
       </div>
 
-      <!-- Multi-Sheet Page Switcher Bar (สลับกลับไปแก้ไขแผ่นกระดาษเก่า หรือเพิ่มแผ่นใหม่ได้ตลอดเวลา) -->
-      <div class="hw-sheets-nav-bar" id="hw-sheets-nav-bar">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:0.78rem; font-weight:800; color:#94a3b8; display:inline-flex; align-items:center; gap:5px;">
-            <i class="fa-solid fa-layer-group" style="color:#38bdf8;"></i> หน้ากระดาษของคุณ (คลิกสลับหน้าเพื่อกลับไปแก้ไขแผ่นเก่าได้):
-          </span>
-          <button type="button" class="btn btn-sm" id="btn-prev-hw-sheet" onclick="switchToPrevHwSheet()" style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:8px; padding:3px 9px; font-size:0.76rem; font-weight:700;" title="กลับไปแผ่นก่อนหน้า">
-            <i class="fa-solid fa-chevron-left"></i> แผ่นก่อนหน้า
-          </button>
-          <div class="hw-sheets-tabs-list" id="hw-sheets-tabs-list">
-            <!-- Rendered dynamically: แผ่นที่ 1, แผ่นที่ 2, ... -->
-          </div>
-          <button type="button" class="btn btn-sm" id="btn-next-hw-sheet" onclick="switchToNextHwSheet()" style="background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:8px; padding:3px 9px; font-size:0.76rem; font-weight:700;" title="ไปแผ่นถัดไป">
-            แผ่นถัดไป <i class="fa-solid fa-chevron-right"></i>
-          </button>
-        </div>
-
-        <div style="display:flex; align-items:center; gap:6px;">
-          <button type="button" class="btn btn-sm" onclick="saveHwCanvasAndNewPage()" style="background:linear-gradient(135deg, #0284c7, #2563eb); color:#ffffff; border:none; border-radius:8px; padding:4px 12px; font-size:0.78rem; font-weight:800; box-shadow:0 2px 8px rgba(37,99,235,0.35);">
-            <i class="fa-solid fa-plus"></i> เพิ่มแผ่นกระดาษใหม่
-          </button>
-        </div>
-      </div>
-
-      <!-- Studio Drawing & Coloring Toolbar -->
-      <div class="drawing-studio-toolbar">
+      <!-- Studio Drawing & Coloring Toolbar (Compact Single-Row Layout) -->
+      <div class="drawing-studio-toolbar" id="drawing-studio-main-toolbar">
         
         <!-- 1. Main Writing & Coloring Tools -->
         <div class="draw-tool-group" title="เครื่องมือเขียน วาด และระบายสี">
-          <button type="button" class="draw-tool-btn active" data-tool="pen" onclick="selectHwDrawTool('pen')" title="ปากกาเขียนข้อความ (เส้นคมชัด)">
+          <button type="button" class="draw-tool-btn active" data-tool="pen" onclick="selectHwDrawTool('pen')" title="ปากกาเขียนข้อความ">
             <i class="fa-solid fa-pen-fancy" style="color:#2563eb;"></i> <span class="tool-label-text">ปากกา</span>
           </button>
-          <button type="button" class="draw-tool-btn" data-tool="select" onclick="selectHwDrawTool('select')" title="เลือก / ขยับย้ายตำแหน่ง หรือปรับขนาดรูปทรง Flowchart ที่วาดไปแล้ว">
-            <i class="fa-solid fa-arrows-up-down-left-right" style="color:#4f46e5;"></i> <span class="tool-label-text">ขยับรูปทรง</span>
+          <button type="button" class="draw-tool-btn" data-tool="brush" onclick="selectHwDrawTool('brush')" title="พู่กันระบายสี">
+            <i class="fa-solid fa-paintbrush" style="color:#7c3aed;"></i> <span class="tool-label-text">พู่กัน</span>
           </button>
-          <button type="button" class="draw-tool-btn" data-tool="brush" onclick="selectHwDrawTool('brush')" title="พู่กันระบายสี (เส้นนุ่ม)">
-            <i class="fa-solid fa-paintbrush" style="color:#7c3aed;"></i> <span class="tool-label-text">พู่กันระบายสี</span>
+          <button type="button" class="draw-tool-btn" data-tool="highlighter" onclick="selectHwDrawTool('highlighter')" title="ปากกาไฮไลท์">
+            <i class="fa-solid fa-highlighter" style="color:#d97706;"></i> <span class="tool-label-text">ไฮไลท์</span>
           </button>
-          <button type="button" class="draw-tool-btn" data-tool="highlighter" onclick="selectHwDrawTool('highlighter')" title="ปากกาไฮไลท์ระบายสีโปร่งแสง (ไม่บังเส้นเดิม)">
-            <i class="fa-solid fa-highlighter" style="color:#d97706;"></i> <span class="tool-label-text">สีไฮไลท์</span>
+          <button type="button" class="draw-tool-btn" data-tool="bucket" onclick="selectHwDrawTool('bucket')" title="ถังเทสี">
+            <i class="fa-solid fa-fill-drip" style="color:#db2777;"></i> <span class="tool-label-text">เทสี</span>
           </button>
-          <button type="button" class="draw-tool-btn" data-tool="bucket" onclick="selectHwDrawTool('bucket')" title="ถังเทสี (แตะเพื่อเทสีลงในพื้นที่ปิด หรือเทสีในรูปทรง Flowchart)">
-            <i class="fa-solid fa-fill-drip" style="color:#db2777;"></i> <span class="tool-label-text">ถังเทสี</span>
-          </button>
-          <button type="button" class="draw-tool-btn" data-tool="text" onclick="selectHwDrawTool('text')" title="พิมพ์ตัวอักษรลงบนกระดาน">
+          <button type="button" class="draw-tool-btn" data-tool="text" onclick="selectHwDrawTool('text')" title="พิมพ์ตัวอักษร">
             <i class="fa-solid fa-font" style="color:#059669;"></i> <span class="tool-label-text">ข้อความ</span>
           </button>
-          <button type="button" class="draw-tool-btn" data-tool="eraser" onclick="selectHwDrawTool('eraser')" title="ยางลบ (ลบเฉพาะเส้นที่วาด ไม่ลบพื้นหลัง)">
+          <button type="button" class="draw-tool-btn" data-tool="eraser" onclick="selectHwDrawTool('eraser')" title="ยางลบ">
             <i class="fa-solid fa-eraser" style="color:#ef4444;"></i> <span class="tool-label-text">ยางลบ</span>
+          </button>
+          <button type="button" class="draw-tool-btn" data-tool="select" onclick="selectHwDrawTool('select')" title="ขยับรูปทรง">
+            <i class="fa-solid fa-arrows-up-down-left-right" style="color:#4f46e5;"></i> <span class="tool-label-text">ขยับ</span>
           </button>
         </div>
 
-        <!-- 2. Flowchart Menu Toggle Button -->
-        <div class="draw-tool-group" title="เปิด/ซ่อน เมนูรูปทรงในการวาดผังงาน Flowchart">
-          <button type="button" class="draw-tool-btn active" id="btn-toggle-flowchart-menu" onclick="toggleFlowchartMenuBar()" style="font-weight:800;">
-            <i class="fa-solid fa-diagram-project" style="color:#4f46e5;"></i> <span>เมนูรูปทรง Flowchart</span> <i class="fa-solid fa-chevron-up" id="fc-menu-caret" style="font-size:0.7rem;"></i>
+        <!-- 2. Flowchart Menu Toggle Button (Hidden by default to maximize paper space) -->
+        <div class="draw-tool-group" title="เปิด/ซ่อน เมนูรูปทรง">
+          <button type="button" class="draw-tool-btn" id="btn-toggle-flowchart-menu" onclick="toggleFlowchartMenuBar()" style="font-weight:800;">
+            <i class="fa-solid fa-shapes" style="color:#4f46e5;"></i> <span>รูปทรง</span> <i class="fa-solid fa-chevron-down" id="fc-menu-caret" style="font-size:0.65rem;"></i>
           </button>
         </div>
 
         <!-- 3. Color Palette & Custom Color Picker -->
-        <div class="draw-tool-group" id="hw-color-palette-group" style="gap:5px; padding:4px 8px;">
+        <div class="draw-tool-group" id="hw-color-palette-group" style="gap:4px; padding:3px 6px;">
           <button type="button" class="draw-color-swatch active" data-color="#0f172a" style="background:#0f172a;" onclick="selectHwDrawColor('#0f172a', this)" title="สีดำ"></button>
           <button type="button" class="draw-color-swatch" data-color="#2563eb" style="background:#2563eb;" onclick="selectHwDrawColor('#2563eb', this)" title="สีน้ำเงิน"></button>
           <button type="button" class="draw-color-swatch" data-color="#ef4444" style="background:#ef4444;" onclick="selectHwDrawColor('#ef4444', this)" title="สีแดง"></button>
@@ -1903,22 +2052,21 @@
           <button type="button" class="draw-color-swatch" data-color="#06b6d4" style="background:#06b6d4;" onclick="selectHwDrawColor('#06b6d4', this)" title="สีฟ้า"></button>
           <button type="button" class="draw-color-swatch" data-color="#854d0e" style="background:#854d0e;" onclick="selectHwDrawColor('#854d0e', this)" title="สีน้ำตาล"></button>
           <button type="button" class="draw-color-swatch" data-color="#ffffff" style="background:#ffffff; border-color:#94a3b8;" onclick="selectHwDrawColor('#ffffff', this)" title="สีขาว"></button>
-          <label style="display:inline-flex; align-items:center; gap:3px; cursor:pointer; margin-left:2px;" title="เลือกสีผสมเองตามต้องการ">
-            <input type="color" id="hw-custom-color-picker" value="#0f172a" onchange="selectHwDrawColor(this.value, null)" style="width:28px; height:28px; padding:0; border:none; border-radius:6px; cursor:pointer; background:transparent;">
+          <label style="display:inline-flex; align-items:center; cursor:pointer; margin-left:1px;" title="เลือกสีผสมเอง">
+            <input type="color" id="hw-custom-color-picker" value="#0f172a" onchange="selectHwDrawColor(this.value, null)" style="width:22px; height:22px; padding:0; border:none; border-radius:5px; cursor:pointer; background:transparent;">
           </label>
         </div>
 
         <!-- 4. Brush Size Slider -->
-        <div class="draw-tool-group" style="padding:4px 10px; gap:6px;">
-          <i class="fa-solid fa-circle" style="font-size:0.55rem; color:#64748b;"></i>
-          <input type="range" id="hw-stroke-size" min="1" max="45" value="4" oninput="updateHwStrokeSizeLabel(this.value)" style="width:85px; accent-color:#2563eb; cursor:pointer;">
-          <span id="hw-stroke-size-val" style="font-size:0.78rem; font-weight:800; color:#1e293b; min-width:32px; text-align:center;">4px</span>
+        <div class="draw-tool-group" style="padding:2px 7px; gap:4px;">
+          <input type="range" id="hw-stroke-size" min="1" max="45" value="3" oninput="updateHwStrokeSizeLabel(this.value)" style="width:65px; accent-color:#2563eb; cursor:pointer;">
+          <span id="hw-stroke-size-val" style="font-size:0.72rem; font-weight:800; color:#1e293b; min-width:26px; text-align:center;">3px</span>
         </div>
 
         <!-- 5. Pan / Undo / Redo / Clear -->
         <div class="draw-tool-group" style="margin-left:auto;">
-          <button type="button" class="draw-tool-btn" data-tool="pan" onclick="selectHwDrawTool('pan')" title="โหมดเลื่อนหน้ากระดาษบน iPad (แตะลากเพื่อเลื่อนดูหน้ากระดาษ)">
-            <i class="fa-solid fa-hand" style="color:#0284c7;"></i> <span class="tool-label-text">เลื่อนกระดาษ</span>
+          <button type="button" class="draw-tool-btn" data-tool="pan" onclick="selectHwDrawTool('pan')" title="เลื่อนกระดาษ">
+            <i class="fa-solid fa-hand" style="color:#0284c7;"></i> <span class="tool-label-text">เลื่อน</span>
           </button>
           <button type="button" class="draw-tool-btn" onclick="undoHwCanvas()" title="ย้อนกลับ (Undo)">
             <i class="fa-solid fa-rotate-left"></i>
@@ -1926,14 +2074,14 @@
           <button type="button" class="draw-tool-btn" onclick="redoHwCanvas()" title="ทำซ้ำ (Redo)">
             <i class="fa-solid fa-rotate-right"></i>
           </button>
-          <button type="button" class="draw-tool-btn" onclick="clearHwCanvasConfirm()" style="color:#dc2626;" title="ล้างเส้นที่วาดทั้งหมดในหน้านี้">
-            <i class="fa-solid fa-trash-can"></i> <span class="tool-label-text">ล้างหน้า</span>
+          <button type="button" class="draw-tool-btn" onclick="clearHwCanvasConfirm()" style="color:#dc2626;" title="ล้างหน้า">
+            <i class="fa-solid fa-trash-can"></i>
           </button>
         </div>
       </div>
 
-      <!-- Dedicated Flowchart Shapes Menu Bar (เมนูรูปทรงในการวาดผังงาน Flowchart) -->
-      <div class="flowchart-shapes-menubar" id="hw-flowchart-menubar">
+      <!-- Dedicated Flowchart Shapes Menu Bar (Collapsed by default so paper gets maximum space) -->
+      <div class="flowchart-shapes-menubar" id="hw-flowchart-menubar" style="display:none;">
         <span class="flowchart-menu-title">
           <i class="fa-solid fa-diagram-project" style="color:#4f46e5;"></i> รูปทรง Flowchart:
         </span>
@@ -2035,13 +2183,13 @@
           <span>ในแผ่นกระดาษรองรับการขีดเขียนด้วย <strong>ปากกา (Apple Pencil / Stylus)</strong> เท่านั้น</span>
         </div>
 
-        <div class="drawing-canvas-stage" id="hw-canvas-stage" style="width: 1100px; height: 780px;">
+        <div class="drawing-canvas-stage" id="hw-canvas-stage" style="width: 820px; height: 1140px;">
           <!-- Layer 1: Background Paper / Teacher Worksheet Layer -->
-          <canvas id="hw-bg-canvas" class="drawing-canvas-layer" width="1100" height="780"></canvas>
+          <canvas id="hw-bg-canvas" class="drawing-canvas-layer" width="820" height="1140"></canvas>
           <!-- Layer 2: Student Freehand Ink & Flood Fill Layer -->
-          <canvas id="hw-draw-canvas" class="drawing-canvas-layer" width="1100" height="780"></canvas>
+          <canvas id="hw-draw-canvas" class="drawing-canvas-layer" width="820" height="1140"></canvas>
           <!-- Layer 3: Interactive Vector Flowchart Shapes Layer (Movable & Resizable) -->
-          <canvas id="hw-shape-canvas" class="drawing-canvas-layer" width="1100" height="780" style="pointer-events:none;"></canvas>
+          <canvas id="hw-shape-canvas" class="drawing-canvas-layer" width="820" height="1140" style="pointer-events:none;"></canvas>
 
           <!-- Floating Inline Text Input Box (Appears when using Text Tool or editing Flowchart Shape label) -->
           <div id="hw-floating-text-box" class="floating-canvas-text-editor">
@@ -2063,29 +2211,26 @@
         </div>
       </div>
 
-      <!-- Studio Footer -->
+      <!-- Studio Footer (Ultra-Compact) -->
       <div class="drawing-studio-footer">
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-          <div style="display:flex; align-items:center; gap:4px; background:#0f172a; padding:3px 8px; border-radius:9px; border:1px solid #334155;">
-            <button type="button" class="btn btn-sm" onclick="zoomHwCanvasStage(-0.15)" style="background:transparent; color:#cbd5e1; border:none; padding:2px 6px;" title="ย่อกระดาน"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
-            <span id="hw-canvas-zoom-label" style="font-size:0.78rem; font-weight:700; color:#f8fafc; min-width:44px; text-align:center;">100%</span>
-            <button type="button" class="btn btn-sm" onclick="zoomHwCanvasStage(0.15)" style="background:transparent; color:#cbd5e1; border:none; padding:2px 6px;" title="ขยายกระดาน"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
-            <button type="button" class="btn btn-sm" onclick="fitHwCanvasStage()" style="background:#334155; color:#38bdf8; border:none; border-radius:6px; padding:2px 8px; font-size:0.74rem; font-weight:700;" title="ปรับขนาดพอดีหน้าจอ iPad">พอดีจอ</button>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:3px; background:#0f172a; padding:2px 6px; border-radius:7px; border:1px solid #334155;">
+            <button type="button" class="btn btn-sm" onclick="zoomHwCanvasStage(-0.15)" style="background:transparent; color:#cbd5e1; border:none; padding:1px 5px; font-size:0.75rem;" title="ย่อกระดาน"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+            <span id="hw-canvas-zoom-label" style="font-size:0.74rem; font-weight:700; color:#f8fafc; min-width:38px; text-align:center;">100%</span>
+            <button type="button" class="btn btn-sm" onclick="zoomHwCanvasStage(0.15)" style="background:transparent; color:#cbd5e1; border:none; padding:1px 5px; font-size:0.75rem;" title="ขยายกระดาน"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+            <button type="button" class="btn btn-sm" onclick="fitHwCanvasStage()" style="background:#334155; color:#38bdf8; border:none; border-radius:5px; padding:1px 7px; font-size:0.7rem; font-weight:700;" title="ปรับขนาดพอดีหน้าจอ">พอดีจอ</button>
           </div>
-          <span class="badge badge-blue" style="font-size:0.78rem; font-weight:700; padding:5px 10px; background:rgba(37,99,235,0.22); color:#93c5fd; border:1px solid #3b82f6;">
-            <i class="fa-solid fa-arrows-up-down-left-right" style="color:#38bdf8;"></i> แตะลากที่รูปทรง Flowchart เพื่อขยับซ้าย-ขวา-บน-ล่าง หรือปรับขนาดได้ตลอดเวลา
-          </span>
         </div>
 
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm" onclick="downloadHwCanvasImage()" style="background:#334155; color:#f8fafc; border:1px solid #475569; border-radius:10px; padding:8px 14px; font-weight:700; font-size:0.84rem;" title="ดาวน์โหลดรูปแผ่นนี้เก็บไว้ในเครื่อง">
-            <i class="fa-solid fa-download"></i> บันทึกรูปลงเครื่อง
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="downloadHwCanvasImage()" style="background:#334155; color:#f8fafc; border:1px solid #475569; border-radius:8px; padding:5px 10px; font-weight:700; font-size:0.76rem;" title="ดาวน์โหลดรูปแผ่นนี้เก็บไว้ในเครื่อง">
+            <i class="fa-solid fa-download"></i> บันทึกรูป
           </button>
-          <button type="button" class="btn btn-sm" onclick="saveHwCanvasAndNewPage()" style="background:linear-gradient(135deg, #0284c7, #2563eb); color:#ffffff; border:none; border-radius:10px; padding:8px 16px; font-weight:800; font-size:0.86rem; box-shadow:0 3px 10px rgba(37,99,235,0.35);" title="บันทึกแผ่นนี้ไว้ แล้วเพิ่มแผ่นใหม่ (สามารถกดสลับกลับมาแก้ไขแผ่นเก่าได้ตลอด)">
-            <i class="fa-solid fa-file-circle-plus"></i> บันทึกแผ่นนี้ & เพิ่มหน้าถัดไป
+          <button type="button" class="btn btn-sm" onclick="saveHwCanvasAndNewPage()" style="background:linear-gradient(135deg, #0284c7, #2563eb); color:#ffffff; border:none; border-radius:8px; padding:5px 12px; font-weight:800; font-size:0.78rem;" title="บันทึกแผ่นนี้ไว้ แล้วเพิ่มแผ่นใหม่">
+            <i class="fa-solid fa-file-circle-plus"></i> บันทึก & เพิ่มหน้า
           </button>
-          <button type="button" class="btn btn-sm" onclick="saveHwCanvasToHomeworkSubmission()" style="background:linear-gradient(135deg, #10b981, #059669); color:#ffffff; border:none; border-radius:10px; padding:8px 20px; font-weight:800; font-size:0.9rem; box-shadow:0 4px 14px rgba(16,185,129,0.4);">
-            <i class="fa-solid fa-circle-check"></i> บันทึกทุกแผ่นส่งการบ้าน
+          <button type="button" class="btn btn-sm" onclick="saveHwCanvasToHomeworkSubmission()" style="background:linear-gradient(135deg, #10b981, #059669); color:#ffffff; border:none; border-radius:8px; padding:5px 14px; font-weight:800; font-size:0.82rem; box-shadow:0 2px 10px rgba(16,185,129,0.35);">
+            <i class="fa-solid fa-circle-check"></i> บันทึกส่งการบ้าน
           </button>
         </div>
       </div>
@@ -2095,8 +2240,8 @@
 
 
   <!-- JS Scripts with Cache-Busting -->
-  <script src="js/firebase-config.js?v=8.19.0"></script>
-  <script src="js/cloudinary.js?v=8.19.0"></script>
-  <script src="js/app.js?v=8.19.0"></script>
+  <script src="js/firebase-config.js?v=8.20.0"></script>
+  <script src="js/cloudinary.js?v=8.20.0"></script>
+  <script src="js/app.js?v=8.20.0"></script>
 </body>
 </html>
